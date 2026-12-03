@@ -30,6 +30,35 @@ SERVICES = {
     11434: "Ollama",
 }
 
+FAILURE_TEXT = {
+    "refused": "refused — ถึงเครื่องแล้ว แต่ไม่มีบริการรอที่ port นี้",
+    "timeout": "timeout {timeout} วิ — ไม่มีใครตอบ (firewall ทิ้ง packet หรือไปไม่ถึง)",
+    "unreachable": "unreachable — ไม่มีเส้นทางไปปลายทาง (ไม่มีเน็ต/routing)",
+    "error": "เชื่อมต่อไม่ได้ ({detail})",
+}
+
+
+def tcp_label(host: str, port: int) -> str:
+    """host:port — IPv6 ต้องครอบด้วย [ ] เพราะมี : อยู่ในตัว"""
+    return f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
+
+
+def connect_once(ip: str, port: int, timeout: float) -> dict:
+    """จับมือ TCP 1 ครั้งแล้ววางสาย → {"state", "ms", "detail"} (ใช้ร่วมกับ tcp_latency)"""
+    c0 = time.perf_counter()
+    try:
+        conn = socket.create_connection((ip, port), timeout=timeout)
+        ms = round((time.perf_counter() - c0) * 1000, 1)
+        conn.close()
+    except ConnectionRefusedError:
+        return {"state": "refused", "ms": None, "detail": None}
+    except TimeoutError:
+        return {"state": "timeout", "ms": None, "detail": None}
+    except OSError as e:
+        state = "unreachable" if e.errno in _UNREACHABLE else "error"
+        return {"state": state, "ms": None, "detail": str(e)}
+    return {"state": "open", "ms": ms, "detail": None}
+
 
 def _result(status: str, label: str, summary: str, data: dict, t0: float) -> ToolResult:
     return ToolResult(
@@ -52,7 +81,7 @@ def tcp_port_check(target: str, port: int, timeout: int = 3) -> ToolResult:
     except InvalidInput as e:
         return _result("error", None, str(e), {}, t0)
 
-    label = f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
+    label = tcp_label(host, port)
     service = SERVICES.get(port)
     door = f"port {port}" + (f" ({service})" if service else "")
 
@@ -69,39 +98,11 @@ def tcp_port_check(target: str, port: int, timeout: int = 3) -> ToolResult:
 
     who = host if host == ip else f"{host} ({ip})"
     data = {"ip": ip, "port": port, "service": service}
-    c0 = time.perf_counter()
-    try:
-        conn = socket.create_connection((ip, port), timeout=timeout)
-        connect_ms = round((time.perf_counter() - c0) * 1000, 1)
-        conn.close()
-    except ConnectionRefusedError:
-        return _result(
-            "fail",
-            label,
-            f"{who} {door}: refused — ถึงเครื่องแล้ว แต่ไม่มีบริการรอที่ port นี้",
-            {**data, "state": "refused"},
-            t0,
-        )
-    except TimeoutError:
-        return _result(
-            "fail",
-            label,
-            f"{who} {door}: timeout {timeout} วิ — ไม่มีใครตอบ (firewall ทิ้ง packet หรือไปไม่ถึง)",
-            {**data, "state": "timeout"},
-            t0,
-        )
-    except OSError as e:
-        if e.errno in _UNREACHABLE:
-            return _result(
-                "fail",
-                label,
-                f"{who} {door}: unreachable — ไม่มีเส้นทางไปปลายทาง (ไม่มีเน็ต/routing)",
-                {**data, "state": "unreachable"},
-                t0,
-            )
-        return _result(
-            "fail", label, f"{who} {door}: เชื่อมต่อไม่ได้ ({e})", {**data, "state": "error"}, t0
-        )
+    attempt = connect_once(ip, port, timeout)
+    state, connect_ms = attempt["state"], attempt["ms"]
+    if state != "open":
+        why = FAILURE_TEXT[state].format(timeout=timeout, detail=attempt["detail"])
+        return _result("fail", label, f"{who} {door}: {why}", {**data, "state": state}, t0)
 
     return _result(
         "pass",

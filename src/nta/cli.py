@@ -64,8 +64,8 @@ def tool_cmd(
     explain: bool = typer.Option(False, "--explain", "-e", help="อธิบายแบบมือใหม่"),
     as_json: bool = typer.Option(False, "--json", help="แสดงผลเป็น JSON ดิบ"),
     raw: bool = typer.Option(False, "--raw", help="แสดง output ดิบของคำสั่ง"),
-    count: int | None = typer.Option(None, "--count", "-c", help="จำนวนครั้ง (ping: 1–10)"),
-    port: int | None = typer.Option(None, "--port", "-p", help="port ปลายทาง (tcp: 1–65535)"),
+    count: int | None = typer.Option(None, "--count", "-c", help="จำนวนครั้ง (ping, tcp_latency: 1–10)"),
+    port: int | None = typer.Option(None, "--port", "-p", help="port ปลายทาง (tcp_port_check, tcp_latency: 1–65535)"),
     scheme: str | None = typer.Option(None, "--scheme", help="http หรือ https (http_check)"),
     hops: int | None = typer.Option(None, "--hops", help="จำนวน hop สูงสุด (traceroute: 1–30)"),
     duration: int | None = typer.Option(
