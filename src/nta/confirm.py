@@ -15,6 +15,11 @@ CONFIRM_TOOLS: dict[str, str] = {
         "ใช้ data สูงสุด ~300 MB (download ~250 MB + upload ≤ 50 MB) "
         "— ถ้าต่อ hotspot หรือเน็ตจำกัดปริมาณ ควรตอบ n"
     ),
+    "bufferbloat_test": (
+        "วัด latency ตอนว่าง แล้ววัดซ้ำระหว่างโหลด/ส่งเต็มท่อกับ speed.cloudflare.com ~25 วินาที "
+        "ใช้ data สูงสุด ~300 MB (download ~250 MB + upload ≤ 50 MB) "
+        "— ระหว่างวัด คนอื่นในบ้านจะรู้สึกเน็ตหน่วง · ถ้าต่อ hotspot ควรตอบ n"
+    ),
 }
 
 YES = {"y", "yes", "ใช่"}
