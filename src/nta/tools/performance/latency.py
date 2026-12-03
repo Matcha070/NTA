@@ -35,6 +35,7 @@ def summarize_latency(
     stats = {**latency_stats(rtts), **spread_stats(rtts)}
     spikes = find_spikes(rtts)
     who = target if target == ip else f"{target} ({ip})"
+    problems: list[str] = []
 
     if received == 0:
         status = "fail"
@@ -50,7 +51,6 @@ def summarize_latency(
         )
         if spikes:
             summary += f" · spike {len(spikes)} ครั้ง (สูงสุด {max(s['ms'] for s in spikes):g} ms)"
-        problems = []
         if loss_pct > LOSS_WARN_PCT:
             problems.append("packet หาย")
         if stats["median_ms"] > AVG_WARN_MS:
@@ -77,6 +77,7 @@ def summarize_latency(
             "loss_pct": loss_pct,
             **stats,
             "spikes": spikes,
+            "problems": problems,
             "rtts_ms": rtts,
             "truncated": truncated,
         },

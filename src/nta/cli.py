@@ -69,7 +69,7 @@ def tool_cmd(
     scheme: str | None = typer.Option(None, "--scheme", help="http หรือ https (http_check)"),
     hops: int | None = typer.Option(None, "--hops", help="จำนวน hop สูงสุด (traceroute: 1–30)"),
     duration: int | None = typer.Option(
-        None, "--duration", "-d", help="วัดกี่วินาที (latency_monitor: 5–60)"
+        None, "--duration", "-d", help="วัดกี่วินาที (latency_monitor, segment_latency: 5–60)"
     ),
 ) -> None:
     """รัน tool ทีละตัวด้วยมือ"""
@@ -83,10 +83,11 @@ def tool_cmd(
     if target is not None and not accepts_target:
         console.print(f"[red]{name} ไม่ต้องใส่ target[/red]")
         raise typer.Exit(2)
-    if accepts_target and target is None:
+    target_required = accepts_target and params["target"].default is inspect.Parameter.empty
+    if target_required and target is None:
         console.print(f"[red]{name} ต้องใส่ target[/red] เช่น nta tool {name} 1.1.1.1")
         raise typer.Exit(2)
-    kwargs: dict = {"target": target} if accepts_target else {}
+    kwargs: dict = {"target": target} if target is not None else {}
     options = {"count": count, "port": port, "scheme": scheme, "hops": hops, "duration": duration}
     for opt, value in options.items():
         if value is not None and opt not in params:

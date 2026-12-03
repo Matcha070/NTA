@@ -28,6 +28,7 @@ def test_frequent_spikes_are_warn_even_if_median_is_fine():
     assert r.data["median_ms"] == 20
     assert len(r.data["spikes"]) == 2
     assert "spike" in r.summary
+    assert "กระตุกบ่อย (spike)" in r.data["problems"]  # segment_latency อ่านจากตรงนี้
 
 
 def test_single_rare_spike_is_reported_but_pass():
