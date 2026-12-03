@@ -122,6 +122,14 @@ EXPLAIN: dict[str, dict[str, str]] = {
             "C ลงไป = เกม/call หน่วงเวลามีคนโหลด → เปิด SQM/QoS ใน router | ใช้ทิศที่แย่กว่าตัดเกรด"
         ),
     },
+    "stun_nat_check": {
+        "what": "ส่ง packet UDP (STUN) จาก port เดียวกันไปถาม server 2 ตัวว่าเห็นเรามาจาก IP:port อะไร แล้วเทียบ",
+        "why": "เกมและ voice chat ใช้ UDP — ถ้า UDP ถูกบล็อกหรือ NAT เข้มงวด จะจับคู่ช้าหรือคุยกันไม่ได้แม้เน็ตเร็ว",
+        "read": (
+            "cone = port เหมือนกันทุก server → P2P ง่าย | symmetric = คนละ port → P2P ยาก ต้องผ่าน relay | "
+            "ไม่มีใครตอบ = UDP ถูกบล็อก | none = ได้ public IP ตรง | CGNAT ต้องดูจาก traceroute (hop 100.64.x.x)"
+        ),
+    },
     "captive_portal_check": {
         "what": "ขอ URL ตรวจเน็ตของ Google และ Microsoft แบบ HTTP ธรรมดา (ไม่ตาม redirect) แล้วเทียบกับคำตอบที่รู้ล่วงหน้า",
         "why": "Wi-Fi หอ/ร้านกาแฟ/โรงแรม มักต้อง login ก่อน — ระหว่างนั้นต่อ Wi-Fi ติดแต่เข้าเว็บไม่ได้ ทำให้ดูเหมือนเน็ตเสีย",

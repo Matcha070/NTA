@@ -284,3 +284,13 @@ bufferbloat = ถนนโล่ง แต่พอมีรถบรรทุ�
 - **ทางแก้:** เปิด SQM (Smart Queue Management) หรือ QoS ใน router ของตัวเอง
 - reuse: `measure()` จาก bandwidth + `connect_once()` จาก tcp — tool ใหม่เป็นแค่ "คนประสานจังหวะ"
 - ยังไม่ได้วัดจริง (⚠️ ~300 MB รอ Matcha รันเอง)
+## Phase 1B — stun_nat_check (UDP + NAT type)
+- **UDP vs TCP:** TCP = โทรศัพท์ (จับมือ, รับประกันถึงครบ) · UDP = โยนโปสการ์ด (ไม่จับมือ ไม่รับประกัน แต่เร็ว) → เกม/voice ใช้ UDP
+- **NAT:** router แปลง private IP ทุกเครื่องเป็น public IP เดียว แล้วจดตาราง "port ขาออกนี้ = เครื่องไหน"
+- **STUN:** โยน UDP ไปถาม server ว่า "เห็นเรามาจาก IP:port อะไร" — เขียนเองตาม RFC 5389 (~50 บรรทัด, ใช้ socket ล้วน)
+  - header 20 byte: type 0x0001 · magic cookie 0x2112A442 · transaction ID 12 byte (กันเชื่อคำตอบปลอม/เก่า)
+  - คำตอบ XOR-MAPPED-ADDRESS: IP/port ถูก XOR กับ cookie — กัน router บางตัว "ช่วย" แก้เลข IP ใน packet
+- **NAT type:** socket เดียวถาม 2 server → port เหมือนกัน = cone (P2P ง่าย) · ต่างกัน = symmetric (P2P ยาก, ต้องผ่าน relay)
+- STUN ดู CGNAT ไม่ได้ → ดู traceroute ว่ามี hop 100.64.x.x
+- ความเป็นส่วนตัว: เก็บ public IP แบบปิดบางส่วน (a.b.x.x) เท่านั้น — IP เต็มเป็นงานของ public_ip_info ⚠️
+- **ผลจริง:** UDP ได้ ✓ · cone NAT · router คงเลข port เดิม (≈ NAT Open/Moderate บนคอนโซล)
