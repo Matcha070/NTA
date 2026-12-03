@@ -46,4 +46,13 @@ EXPLAIN: dict[str, dict[str, str]] = {
             "เวลาจับมือ ≈ เวลาไป-กลับ 1 รอบ (ใช้แทน ping ได้)"
         ),
     },
+    "http_check": {
+        "what": "ตรวจใบรับรอง HTTPS (TLS certificate) แล้วขอหน้าแรกของเว็บ ดู status code, redirect และเวลาที่ใช้",
+        "why": "ต่อ port ได้ไม่ได้แปลว่าเว็บใช้ได้ — ขั้นนี้บอกว่าเว็บตอบอะไรจริงๆ และ 🔒 ปลอดภัยไหม",
+        "read": (
+            "2xx = สำเร็จ | 3xx = redirect | 4xx = ไม่มีหน้า/ไม่ให้เข้า | 5xx = server พัง (ไม่ใช่เน็ตเรา) | "
+            "cert expired/hostname mismatch/self-signed = ใบรับรองไม่ผ่าน "
+            "(Wi-Fi ที่ต้อง login มักทำให้เกิด)"
+        ),
+    },
 }

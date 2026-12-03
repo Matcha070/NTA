@@ -114,3 +114,13 @@
 | localhost:11434 | open (Ollama), 0.6 ms |
 | localhost:11435 | refused |
 | github.com:81 | timeout (firewall ของ GitHub ทิ้งเงียบ) |
+
+### http_check
+- **HTTP** request/response; status **2xx** สำเร็จ / **3xx** redirect / **4xx** ฝั่งผู้ขอ / **5xx** ฝั่ง server
+- `http://github.com` → **301** `Location: https://github.com/` = บังคับไปใช้ HTTPS
+- **TLS** = ซองปิดผนึก; **certificate** = บัตรประชาชนของเว็บ ตรวจ 3 อย่าง: CA ที่เชื่อถือได้ / ชื่อตรง / ไม่หมดอายุ
+- ทดสอบกับ **badssl.com** (เว็บที่ตั้งใจทำบัตรเสีย): `certificate has expired`, `Hostname mismatch`, `self-signed certificate` ✅
+- `httpx.MockTransport` = server ปลอมในหน่วยความจำ → เทส redirect / 503 / timeout / redirect วน ได้โดยไม่ออกเน็ต
+- 🐛 บั๊กที่เจอ: timeout ตอนต่อ TCP ถูกรายงานว่า "certificate ใช้ไม่ได้" → แยก **stage** `connect` (ยังไม่เห็นบัตร) กับ `tls` (เห็นบัตรแล้วไม่ผ่าน)
+- 🔎 สืบ: server ของ badssl ตอบบ้างไม่ตอบบ้าง (เคาะ 443 ติดกัน: open / timeout / timeout) → ไม่ใช่บั๊กของเรา
+- 💡 TCP ส่ง SYN ซ้ำหลังรอ ~3 วิ → timeout 3 วิพอดีจะตัดก่อน SYN รอบสอง (ปรับค่าเริ่มต้น tcp_port_check ใน Phase 2)

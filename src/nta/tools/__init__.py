@@ -5,6 +5,7 @@ from collections.abc import Callable
 from nta.models import ToolResult
 from nta.tools.connectivity.dns_check import dns_lookup
 from nta.tools.connectivity.gateway import get_default_gateway
+from nta.tools.connectivity.http import http_check
 from nta.tools.connectivity.interfaces import get_interfaces
 from nta.tools.connectivity.ping import ping_host
 from nta.tools.connectivity.tcp import tcp_port_check
@@ -15,4 +16,5 @@ TOOL_REGISTRY: dict[str, Callable[..., ToolResult]] = {
     "ping_host": ping_host,
     "dns_lookup": dns_lookup,
     "tcp_port_check": tcp_port_check,
+    "http_check": http_check,
 }
