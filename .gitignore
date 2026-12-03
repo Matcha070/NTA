@@ -1,0 +1,20 @@
+# ความลับ / ค่าตั้งค่าส่วนตัว
+.env
+
+# ผลการวัด network ของเรา (มี IP, ชื่อ Wi-Fi)
+data/
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+build/
+dist/
+
+# เครื่องมือ/editor อื่นๆ ที่ไม่เกี่ยวกับโปรเจค
+.blender-toolkit/
+.vscode/
+.idea/
