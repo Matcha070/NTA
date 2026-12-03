@@ -7,13 +7,12 @@
 - ping ไม่ผ่าน ≠ ปลายทางล่ม (หลายที่บล็อก ICMP) → ต้องยืนยันด้วย TCP
 """
 
-import ipaddress
 import re
-import socket
 import time
 
 from nta.models import ToolResult
 from nta.platform_cmds import CommandError, current_os, ping_cmd, run_command
+from nta.resolve import resolve_host as _resolve
 from nta.stats import latency_stats
 from nta.validation import InvalidInput, validate_count, validate_target
 
@@ -88,18 +87,6 @@ def summarize_ping(
         raw=raw,
         duration_ms=duration_ms,
     )
-
-
-def _resolve(host: str) -> str:
-    """แปลงชื่อเป็น IP (เลือก IPv4 ก่อน) — raise OSError ถ้าไม่ได้"""
-    try:
-        ipaddress.ip_address(host.split("%")[0])
-        return host  # เป็น IP อยู่แล้ว
-    except ValueError:
-        pass
-    infos = socket.getaddrinfo(host, None)
-    v4 = [i[4][0] for i in infos if i[0] == socket.AF_INET]
-    return v4[0] if v4 else infos[0][4][0]
 
 
 def _error(target: object, summary: str, t0: float) -> ToolResult:

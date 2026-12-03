@@ -57,6 +57,25 @@ def test_target_and_count_passed_through(monkeypatch):
     assert seen == {"target": "1.1.1.1", "count": 2}
 
 
+def test_port_passed_and_required(monkeypatch):
+    seen = {}
+
+    def fake_tcp(target: str, port: int, timeout: int = 3) -> ToolResult:
+        seen.update(target=target, port=port)
+        return ToolResult(tool="tcp_port_check", status="pass", summary="ok", duration_ms=1)
+
+    monkeypatch.setitem(TOOL_REGISTRY, "tcp_port_check", fake_tcp)
+    assert runner.invoke(app, ["tool", "tcp_port_check", "github.com", "-p", "443"]).exit_code == 0
+    assert seen == {"target": "github.com", "port": 443}
+    # ลืมใส่ --port
+    assert runner.invoke(app, ["tool", "tcp_port_check", "github.com"]).exit_code == 2
+    # ใส่ --count ให้ tool ที่ไม่รับ
+    assert (
+        runner.invoke(app, ["tool", "tcp_port_check", "github.com", "-p", "1", "-c", "2"]).exit_code
+        == 2
+    )
+
+
 def test_missing_target_rejected(monkeypatch):
     monkeypatch.setitem(TOOL_REGISTRY, "ping_host", lambda target, count=4: None)
     result = runner.invoke(app, ["tool", "ping_host"])

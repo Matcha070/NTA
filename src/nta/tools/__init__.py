@@ -7,10 +7,12 @@ from nta.tools.connectivity.dns_check import dns_lookup
 from nta.tools.connectivity.gateway import get_default_gateway
 from nta.tools.connectivity.interfaces import get_interfaces
 from nta.tools.connectivity.ping import ping_host
+from nta.tools.connectivity.tcp import tcp_port_check
 
 TOOL_REGISTRY: dict[str, Callable[..., ToolResult]] = {
     "get_interfaces": get_interfaces,
     "get_default_gateway": get_default_gateway,
     "ping_host": ping_host,
     "dns_lookup": dns_lookup,
+    "tcp_port_check": tcp_port_check,
 }

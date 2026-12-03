@@ -99,3 +99,18 @@
 3. เจอบั๊กจริงอีกจุดระหว่างทาง: ข้อความ "ถามไม่ได้ทั้งสองที่" ผิดเมื่อ 1.1.1.1 ตอบ NXDOMAIN → เขียนเทสก่อนแล้วแก้
 4. ค้นพบ: **router ตัวนี้ไม่ตอบเมื่อคำตอบเป็น "ไม่มี"** (NXDOMAIN และ AAAA ว่าง) แต่ 1.1.1.1 ตอบทันที → พิมพ์ชื่อผิด = รอ timeout หลายวิ
 5. github.com timeout ครั้งแรกอธิบายด้วยข้อ 4 ไม่ได้ → น่าจะ router สะดุดชั่วขณะ (ยืนยันไม่ได้ อาการหายแล้ว)
+
+### tcp_port_check
+- **TCP handshake** 3 จังหวะ: SYN → SYN-ACK → ACK (เหมือนโทรศัพท์ "ฮัลโหล" / "ได้ยิน" / "เริ่มคุย")
+- **open** (SYN-ACK) / **refused** (RST = ไม่มีบริการ) / **timeout** (เงียบ = firewall DROP) / **unreachable** (ไม่มีเส้นทาง)
+- เวลาจับมือ ≈ 1 RTT → วัด latency ได้แม้ server บล็อก ping (ใช้ใน `tcp_latency` Phase 1B)
+- 🪤 Windows: connect ไป port ที่ปิดบน localhost ใช้ ~2 วินาที (Windows ลองใหม่หลังโดน RST) → refused ไม่ได้เร็วเสมอไป
+- เทสใช้ **socket จริงบน 127.0.0.1** (เปิด server จิ๋ว / port ที่ปิดแน่นอน) — ไม่ต้องพึ่งเน็ต
+- refactor: ย้าย resolver ไป `resolve.py` ใช้ร่วมกัน → รันเทส ping ซ้ำยืนยันว่าไม่พัง
+
+| ทดสอบจริง | ผล |
+|---|---|
+| github.com:443 | open, จับมือ 64.8 ms |
+| localhost:11434 | open (Ollama), 0.6 ms |
+| localhost:11435 | refused |
+| github.com:81 | timeout (firewall ของ GitHub ทิ้งเงียบ) |
