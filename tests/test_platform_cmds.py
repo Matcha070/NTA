@@ -31,3 +31,12 @@ def test_missing_command():
 def test_slow_command_times_out():
     with pytest.raises(CommandError):
         run_command([sys.executable, "-c", "import time; time.sleep(5)"], timeout=1)
+
+
+def test_timeout_keeps_partial_output():
+    # traceroute ที่ช้าเกินเวลา ยังต้องได้ hop แรกๆ ที่พิมพ์ออกมาแล้ว
+    script = "import time; print('hop 1', flush=True); time.sleep(5)"
+    with pytest.raises(CommandError) as info:
+        run_command([sys.executable, "-c", script], timeout=1)
+    assert "hop 1" in info.value.partial_output
+    assert info.value.timed_out is True

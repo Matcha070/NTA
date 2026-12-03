@@ -9,6 +9,7 @@ from nta.tools.connectivity.http import http_check
 from nta.tools.connectivity.interfaces import get_interfaces
 from nta.tools.connectivity.ping import ping_host
 from nta.tools.connectivity.tcp import tcp_port_check
+from nta.tools.connectivity.traceroute import traceroute
 
 TOOL_REGISTRY: dict[str, Callable[..., ToolResult]] = {
     "get_interfaces": get_interfaces,
@@ -17,4 +18,5 @@ TOOL_REGISTRY: dict[str, Callable[..., ToolResult]] = {
     "dns_lookup": dns_lookup,
     "tcp_port_check": tcp_port_check,
     "http_check": http_check,
+    "traceroute": traceroute,
 }

@@ -1,0 +1,6 @@
+ 1?: [LOCALHOST]                      pmtu 1500
+ 1:  192.168.0.1                                           1.512ms
+ 1:  192.168.0.1                                           1.430ms
+ 2:  no reply
+ 3:  1.1.1.1                                              11.903ms reached
+     Resume: pmtu 1500 hops 3 back 3
