@@ -1,6 +1,6 @@
 """จุดเข้าใช้งานแบบ command line: `nta ...`
 
-Phase 0 มีแค่โครง — คำสั่ง check / perf / chat / compare / monitor / tool จะเพิ่มใน Phase ถัดไป
+มีแล้ว: check (ชุดตรวจพื้นฐาน), tool (รันทีละตัว) — perf / chat / compare / monitor มาใน Phase ถัดไป
 """
 
 import inspect
@@ -9,9 +9,11 @@ import typer
 from rich.console import Console
 
 from nta import __version__
+from nta.check import DEFAULT_TARGET, run_check, tally
 from nta.explain import EXPLAIN
-from nta.report import render_result
+from nta.report import render_check, render_result
 from nta.tools import TOOL_REGISTRY
+from nta.validation import InvalidInput, validate_target
 
 app = typer.Typer(
     help="NTA — ผู้ช่วยแก้ปัญหา network ที่รันบนเครื่องเราเอง (local LLM ผ่าน Ollama)",
@@ -29,6 +31,30 @@ def main() -> None:
 def version() -> None:
     """แสดงเวอร์ชันของ NTA"""
     console.print(f"NTA v{__version__}")
+
+
+@app.command("check")
+def check_cmd(
+    target: str = typer.Argument(DEFAULT_TARGET, help="เว็บที่ใช้ทดสอบขั้น DNS/TCP/HTTPS"),
+) -> None:
+    """ตรวจพื้นฐานแบบไล่จากล่างขึ้นบน (IP → router → เน็ต → DNS → เว็บ) แสดงเป็นตาราง"""
+    try:
+        target = validate_target(target)
+    except InvalidInput as e:
+        console.print(f"[red]{e}[/red]")
+        raise typer.Exit(2) from None
+
+    with console.status("กำลังตรวจ…") as status:
+
+        def progress(step) -> None:
+            status.update(f"กำลังตรวจ… เสร็จแล้ว: {step.label}")
+
+        steps = run_check(target, on_step=progress)
+
+    render_check(steps, target, console)
+    counts = tally(steps)
+    if counts["fail"] or counts["error"]:
+        raise typer.Exit(1)  # ให้ script รู้ว่ามีขั้นที่พัง
 
 
 @app.command("tool")

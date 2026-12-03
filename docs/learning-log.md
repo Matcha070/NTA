@@ -154,3 +154,13 @@
 |---|---|
 | `nta tool captive_portal_check` (บ้าน) | ✅ ไม่ติด · Google 204 / Microsoft 200 · รวม 335 ms |
 | จำลองด้วย `http://github.com/` | redirect 301 → github.com (ไม่ตามไป) = หน้าตาผลเมื่อเจอ captive portal |
+### nta check
+- รวม tools เป็น **ชุดตรวจแบบ bottom-up** (Section 2.3): IP → gateway → ping router → ping 1.1.1.1 → captive portal → DNS → TCP 443 → HTTPS
+  (เหมือนตรวจรถสตาร์ทไม่ติด: ดูแบตก่อน ถ้าแบตหมดก็ไม่ต้องไปดูหัวเทียน)
+- **ข้ามขั้นที่ไม่มีประโยชน์**: ไม่มี IP → ข้ามทั้งหมด (ไม่รอ timeout เปล่า) · ไม่มี gateway → ข้าม ping router · target เป็น IP → ข้าม DNS
+- exit code 1 เมื่อมี ❌ → เอาไปใช้ใน script ได้
+- traceroute ไม่อยู่ในชุด (นานสูงสุด 30 วิ) → รันแยกเมื่อสงสัยเส้นทาง
+
+| ผลจริง (google.com) | |
+|---|---|
+| ✅ 7 ⚠️ 1 · ~8.5 วิ | ⚠️ ping 1.1.1.1 jitter 85 ms (19–167 ms) ทั้งที่ ping router นิ่ง (9–11 ms) → ความแกว่งเกิด **หลัง router** (ฝั่ง ISP / ช่วงที่มีคนในบ้านใช้เน็ตหนัก) ไม่ใช่ Wi-Fi ในบ้าน |
