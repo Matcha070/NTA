@@ -12,6 +12,7 @@ from nta.tools.connectivity.ping import ping_host
 from nta.tools.connectivity.tcp import tcp_port_check
 from nta.tools.connectivity.traceroute import traceroute
 from nta.tools.connectivity.wifi import wifi_info
+from nta.tools.nat.public_ip import public_ip_info
 from nta.tools.nat.stun import stun_nat_check
 from nta.tools.performance.bandwidth import bandwidth_test
 from nta.tools.performance.bufferbloat import bufferbloat_test
@@ -41,4 +42,5 @@ TOOL_REGISTRY: dict[str, Callable[..., ToolResult]] = {
     "bufferbloat_test": bufferbloat_test,  # ⚠️
     # nat
     "stun_nat_check": stun_nat_check,
+    "public_ip_info": public_ip_info,  # ⚠️ ส่ง IP ออกไปบริการภายนอก
 }
