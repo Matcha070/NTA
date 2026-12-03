@@ -13,7 +13,8 @@ from nta.check import DEFAULT_TARGET, run_check, tally
 from nta.confirm import confirm, needs_confirm
 from nta.explain import EXPLAIN
 from nta.perf import DEFAULT_PERF_S, run_perf
-from nta.report import render_check, render_perf, render_result
+from nta.report import render_check, render_diagnosis, render_perf, render_result
+from nta.rules.engine import Diagnosis, quick_diagnose, slow_diagnose
 from nta.tools import TOOL_REGISTRY
 from nta.validation import InvalidInput, validate_target
 
@@ -35,9 +36,19 @@ def version() -> None:
     console.print(f"NTA v{__version__}")
 
 
+SUMMARY_HELP = "แสดงแค่ข้อสรุป + ต้นเหตุ + ควรทำอะไรต่อ (จาก rule engine ไม่ใช้ AI)"
+
+
+def show_diagnosis(diagnosis: Diagnosis) -> None:
+    """โหมด --summary: แสดงผล engine แทนตาราง · exit code ยึดตามข้อสรุป (ping ถูกบล็อก ≠ พัง)"""
+    render_diagnosis(diagnosis, console)
+    raise typer.Exit(1 if diagnosis.status == "fail" else 0)
+
+
 @app.command("check")
 def check_cmd(
     target: str = typer.Argument(DEFAULT_TARGET, help="เว็บที่ใช้ทดสอบขั้น DNS/TCP/HTTPS"),
+    summary: bool = typer.Option(False, "--summary", "-s", help=SUMMARY_HELP),
 ) -> None:
     """ตรวจพื้นฐานแบบไล่จากล่างขึ้นบน (IP → router → เน็ต → DNS → เว็บ) แสดงเป็นตาราง"""
     try:
@@ -53,6 +64,8 @@ def check_cmd(
 
         steps = run_check(target, on_step=progress)
 
+    if summary:
+        show_diagnosis(quick_diagnose([s.result for s in steps if s.result]))
     render_check(steps, target, console)
     counts = tally(steps)
     if counts["fail"] or counts["error"]:
@@ -63,6 +76,7 @@ def check_cmd(
 def perf_cmd(
     target: str | None = typer.Argument(None, help="ปลายทาง เช่น server เกม (ไม่ใส่ = วัดแค่ช่วง A/B)"),
     duration: int = typer.Option(DEFAULT_PERF_S, "--duration", "-d", help="วัดกี่วินาที (5–60)"),
+    summary: bool = typer.Option(False, "--summary", "-s", help=SUMMARY_HELP),
 ) -> None:
     """ช้าเพราะอะไร: Wi-Fi → การใช้เน็ต → แบ่งช่วง A/B/C → DNS → NAT (ไม่ใช้ data เยอะ)"""
     if target is not None:
@@ -79,6 +93,8 @@ def perf_cmd(
 
         steps = run_perf(target, duration, on_step=progress)
 
+    if summary:
+        show_diagnosis(slow_diagnose([s.result for s in steps if s.result]))
     render_perf(steps, target, console)
     counts = tally(steps)
     if counts["fail"] or counts["error"]:

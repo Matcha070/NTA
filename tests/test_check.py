@@ -149,3 +149,28 @@ def test_cli_check_rejects_bad_target(fake_tools):
     out = runner.invoke(app, ["check", "google.com; rm -rf /"])
     assert out.exit_code == 2
     assert calls == []
+
+
+# ---------- nta check --summary (ใช้ rule engine สรุป ไม่ใช้ AI) ----------
+def test_cli_check_summary_shows_diagnosis_only(fake_tools):
+    out = runner.invoke(app, ["check", "github.com", "--summary"])
+    assert out.exit_code == 1
+    assert "เว็บปลายทาง" in out.output  # ต้นเหตุจาก engine
+    assert "http_check fail" in out.output  # หลักฐาน
+    assert "รวม:" not in out.output  # ไม่มีตาราง
+
+
+def test_cli_check_summary_ping_blocked_is_not_a_failure(fake_tools, monkeypatch):
+    def ping(target, count=4):
+        status = "fail" if target == "1.1.1.1" else "pass"
+        return ToolResult(tool="ping_host", target=target, status=status, summary="ping",
+                          duration_ms=1)
+
+    monkeypatch.setitem(TOOL_REGISTRY, "ping_host", ping)
+    monkeypatch.setitem(TOOL_REGISTRY, "tcp_port_check",
+                        lambda target, port, **kw: result("tcp_port_check", state="open"))
+    monkeypatch.setitem(TOOL_REGISTRY, "http_check", lambda target, **kw: result("http_check"))
+    out = runner.invoke(app, ["check", "-s"])
+    assert out.exit_code == 0  # ตารางมี ❌ แต่ engine รู้ว่าแค่บล็อก ping
+    assert "✅" in out.output
+    assert "บล็อก ping" in out.output

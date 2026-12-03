@@ -343,3 +343,13 @@ def test_slow_dns_does_not_explain_high_ping():
     r = slow_diagnose(perf_results(dns=res("dns_benchmark", "warn", summary="ISP DNS ช้า")))
     assert r.status == "warn"
     assert "ไม่ทำให้ปิง" in r.findings[0].advice
+
+def test_moderate_bufferbloat_is_only_a_note():
+    # เกรด C (+80 ms) ยังไม่ถึงเกณฑ์ "แย่" (config.bufferbloat_bad_ms) → ต้นเหตุคือ bandwidth
+    r = slow_diagnose(perf_results(
+        bandwidth=res("bandwidth_test", "warn", down_mbps=5.0, up_mbps=1.0),
+        bufferbloat=res("bufferbloat_test", "warn", grade="C", worst_direction="up",
+                        down_added_ms=10.0, up_added_ms=80.0),
+    ))
+    assert "bandwidth" in r.findings[0].where
+    assert any("bufferbloat" in f.where and f.severity == "warn" for f in r.findings[1:])

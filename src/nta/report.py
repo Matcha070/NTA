@@ -3,13 +3,25 @@
 import json
 
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
 from nta.check import CheckStep, tally
 from nta.models import ToolResult
 from nta.perf import perf_verdict, segment_rows
+from nta.rules.engine import Diagnosis
 
-ICON = {"pass": "✅", "warn": "⚠️", "fail": "❌", "error": "💥", "skipped": "⏭️"}
+ICON = {"pass": "✅", "warn": "⚠️", "fail": "❌", "error": "💥", "skipped": "⏭️", "info": "ℹ️"}
+
+
+def render_diagnosis(diagnosis: Diagnosis, console: Console) -> None:
+    """ผลจาก rule engine (--summary): headline → ทีละ finding: ที่ไหน/อะไร → ทำอะไรต่อ → หลักฐาน"""
+    console.print(f"[bold]{escape(diagnosis.headline)}[/bold]")
+    for f in diagnosis.findings:
+        console.print(f"{ICON[f.severity]} [bold]{escape(f.where)}[/bold]: {escape(f.what)}")
+        console.print(f"   👉 {escape(f.advice)}")
+        if f.evidence:
+            console.print(f"   [dim]หลักฐาน: {', '.join(f.evidence)}[/dim]")
 
 
 def render_check(steps: list[CheckStep], target: str, console: Console) -> None:

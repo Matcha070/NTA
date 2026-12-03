@@ -371,13 +371,14 @@ def _check_segment(by: dict[str, ToolResult]) -> Finding | None:
     return Finding(severity, where, what, advice, evidence)
 
 
-def _check_bufferbloat(by: dict[str, ToolResult]) -> Finding | None:
-    """[2] ตอนว่างปกติ แต่ตอนเน็ตเต็มปิงพุ่ง"""
+def _bufferbloat(by: dict[str, ToolResult]) -> tuple[Finding | None, bool]:
+    """→ (finding ถ้าเกรด C/D/F, แย่ถึงขั้นเป็นต้นเหตุไหม: เพิ่มเกิน bufferbloat_bad_ms)"""
     bb = by.get("bufferbloat_test")
     letter = bb.data.get("grade") if bb else None
     if letter not in ("C", "D", "F"):
-        return None
+        return None, False
     added = bb.data.get(f"{bb.data.get('worst_direction')}_added_ms")
+    severe = added is None or added > T.bufferbloat_bad_ms  # None = คิวล้นจนวัดไม่ได้
     jump = f"เพิ่ม +{added:g} ms" if added is not None else "พุ่งจนจับมือไม่ได้ (คิวล้น)"
     return Finding(
         "warn",
@@ -386,7 +387,13 @@ def _check_bufferbloat(by: dict[str, ToolResult]) -> Finding | None:
         "เปิด SQM หรือ QoS ใน router ของตัวเอง · เลี่ยงโหลดไฟล์ใหญ่ระหว่างเล่นเกม/call "
         "· ถ้าเป็นเครือข่ายหอ แจ้งผู้ดูแล",
         ["bufferbloat_test"],
-    )
+    ), severe
+
+
+def _check_bufferbloat(by: dict[str, ToolResult]) -> Finding | None:
+    """[2] ตอนว่างปกติ แต่ตอนเน็ตเต็มปิงพุ่งเกินเกณฑ์ "แย่" (เกรด C = แค่ข้อสังเกต)"""
+    finding, severe = _bufferbloat(by)
+    return finding if severe else None
 
 
 def _check_bandwidth(by: dict[str, ToolResult]) -> Finding | None:
@@ -425,6 +432,9 @@ def _perf_notes(by: dict[str, ToolResult], root: Finding | None) -> list[Finding
         where, lead, advice = SIDE_NOTES["wifi_info"]
         notes.append(Finding("warn", where, f"{lead}: {by['wifi_info'].summary}", advice,
                              ["wifi_info"]))
+    bloat, _ = _bufferbloat(by)
+    if bloat and bloat != root:
+        notes.append(bloat)
     if dns and dns.status in ("warn", "fail"):
         notes.append(Finding(
             "warn", "DNS", f"DNS: {dns.summary}",

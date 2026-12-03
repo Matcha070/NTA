@@ -161,3 +161,20 @@ def test_cli_perf_shows_segment_table(fake_tools):
 def test_cli_perf_rejects_bad_target():
     result = runner.invoke(app, ["perf", "bad;host"])
     assert result.exit_code == 2
+
+
+# ---------- nta perf --summary ----------
+def test_cli_perf_summary_all_fine(fake_tools):
+    out = runner.invoke(app, ["perf", "--summary"])
+    assert out.exit_code == 0
+    assert "✅" in out.output
+    assert "bufferbloat_test" in out.output  # แนะนำวัดตอนมีโหลด
+    assert "nta perf →" not in out.output  # ไม่มีตาราง
+
+
+def test_cli_perf_summary_points_to_segment_a(fake_tools, monkeypatch):
+    monkeypatch.setitem(TOOL_REGISTRY, "segment_latency", lambda **kw: BAD_WIFI_SEGMENT)
+    out = runner.invoke(app, ["perf", "-s"])
+    assert out.exit_code == 0  # ช้า = warn ไม่ใช่พัง
+    assert "ช่วง A" in out.output
+    assert "แออัด" in out.output  # สัญญาณ -50 dBm แรง → ไม่โทษสัญญาณ

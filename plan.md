@@ -418,10 +418,10 @@ EXPLAIN["ping_host"] = {
 
 ### Phase 2 — Rule Engine: quick check + fallback (1–2 วัน)
 **Concept ที่สอน:** วิธีคิด 2.3 และ 2.5 เป็นโค้ด, ทำไม ping fail ≠ เว็บล่ม, "DNS เครื่องพังแต่ 1.1.1.1 ใช้ได้"
-- [ ] `rules/engine.py`: `quick_diagnose(results) -> Report` จากผล `nta check`/`nta perf` ตาม decision tree 2.3/2.5
-- [ ] เกณฑ์ตัวเลขใน `config.py`: ping router > 10ms หรือ jitter > 5ms = ช่วง A มีปัญหา; loss > 1% = warn; Wi-Fi < -70 dBm = อ่อน; bufferbloat เพิ่ม > 100ms = แย่
-- [ ] เคสพิเศษ: `169.254.x.x` → DHCP ล้มเหลว; ping ไม่ได้แต่ TCP 443 ได้ → ปลายทางบล็อก ping; ติด captive portal
-- [ ] เทสด้วย mock ToolResult ครอบทุกกิ่ง
+- [x] `rules/engine.py`: `quick_diagnose(results) -> Report` จากผล `nta check`/`nta perf` ตาม decision tree 2.3/2.5 (ทำจริง: `quick_diagnose` + `slow_diagnose` → `Diagnosis`)
+- [x] เกณฑ์ตัวเลขใน `config.py`: ping router > 10ms หรือ jitter > 5ms = ช่วง A มีปัญหา; loss > 1% = warn; Wi-Fi < -70 dBm = อ่อน; bufferbloat เพิ่ม > 100ms = แย่
+- [x] เคสพิเศษ: `169.254.x.x` → DHCP ล้มเหลว; ping ไม่ได้แต่ TCP 443 ได้ → ปลายทางบล็อก ping; ติด captive portal
+- [x] เทสด้วย mock ToolResult ครอบทุกกิ่ง
 **เสร็จเมื่อ:** `nta check --summary` / `nta perf --summary` สรุปผลได้โดยไม่ใช้ AI
 
 ### Phase 3 — Conversational Agent (`nta chat`) (3 วัน) ⭐
