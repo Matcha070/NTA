@@ -13,6 +13,7 @@ import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 
+from nta.config import THRESHOLDS as T
 from nta.models import ToolResult
 from nta.stats import spread_stats
 from nta.tools.connectivity.ping import LOSS_WARN_PCT
@@ -25,8 +26,7 @@ PROBE_PORT = 443
 PROBE_TIMEOUT_S = 2
 IDLE_S = 3
 INTERVAL_S = 0.2
-# latency ที่เพิ่มขึ้นตอนมีโหลด (ms) → เกรด (Phase 2 → config.py)
-GRADES = ((30, "A"), (60, "B"), (100, "C"), (200, "D"))
+GRADES = tuple(zip(T.bufferbloat_grade_ms, "ABCD", strict=True))  # เกณฑ์อยู่ใน config.py
 VERDICT = {
     "A": "✅ router จัดคิวดีมาก — เล่นเกม/video call ระหว่างมีคนโหลดได้สบาย",
     "B": "✅ ดี — มีคนโหลดแล้วกระทบเกม/call เล็กน้อย",

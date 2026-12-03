@@ -13,6 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 import dns.exception
 import dns.resolver
 
+from nta.config import THRESHOLDS as T
 from nta.models import ToolResult
 from nta.validation import InvalidInput, validate_target
 
@@ -20,7 +21,7 @@ TOOL = "dns_lookup"
 PUBLIC_RESOLVER = "1.1.1.1"
 RECORD_TYPES = ("A", "AAAA")
 QUERY_TIMEOUT_S = 3
-SLOW_MS = 500  # DNS ของเครื่องตอบช้ากว่านี้ = เปิดเว็บแรกๆ จะรู้สึกหน่วง
+SLOW_MS = T.dns_slow_ms  # เกณฑ์อยู่ใน config.py
 
 
 def query(server: str | None, name: str, record: str, timeout: int) -> dict:

@@ -4,7 +4,9 @@ import math
 import statistics
 from itertools import pairwise
 
-SPIKE_MS = 50  # ช้ากว่าค่ากลางตั้งแต่เท่านี้ = spike (Phase 2 ย้ายไป config.py)
+from nta.config import THRESHOLDS as T
+
+SPIKE_MS = T.spike_ms  # เกณฑ์อยู่ใน config.py
 
 
 def latency_stats(rtts: list[float]) -> dict:

@@ -11,6 +11,7 @@ import time
 
 import httpx
 
+from nta.config import THRESHOLDS as T
 from nta.models import ToolResult
 from nta.resolve import resolve_host as _resolve
 from nta.validation import InvalidInput, validate_target, validate_timeout
@@ -19,7 +20,7 @@ TOOL = "http_check"
 SCHEMES = ("http", "https")
 MAX_REDIRECTS = 5
 CERT_WARN_DAYS = 14
-SLOW_MS = 3000
+SLOW_MS = T.http_slow_ms  # เกณฑ์อยู่ใน config.py
 USER_AGENT = "NTA/0.1 (network troubleshooting check)"
 
 

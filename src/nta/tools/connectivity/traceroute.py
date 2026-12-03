@@ -15,6 +15,7 @@ import re
 import time
 from itertools import pairwise
 
+from nta.config import THRESHOLDS as T
 from nta.models import ToolResult
 from nta.platform_cmds import (
     CommandError,
@@ -28,7 +29,7 @@ from nta.validation import InvalidInput, validate_hops, validate_target
 
 TOOL = "traceroute"
 DEFAULT_HOPS = 15
-JUMP_MS = 50  # เวลาเพิ่มขึ้นถาวรตั้งแต่เท่านี้ = น่าสังเกต (Phase 2 ย้ายไป config.py)
+JUMP_MS = T.traceroute_jump_ms  # เกณฑ์อยู่ใน config.py
 _CGNAT = ipaddress.ip_network("100.64.0.0/10")
 
 _HOP = re.compile(r"^\s*(\d+)\??:?\s+(.*)$")  # "  3  …" (Windows/Linux) หรือ " 3:  …" (tracepath)

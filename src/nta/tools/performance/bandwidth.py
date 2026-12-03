@@ -14,6 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 
+from nta.config import THRESHOLDS as T
 from nta.models import ToolResult
 
 TOOL = "bandwidth_test"
@@ -25,8 +26,8 @@ UP_CHUNK = 2_000_000  # byte ต่อ 1 คำขอ upload (เล็ก = น
 DOWN_CAP_BYTES = 250_000_000
 UP_CAP_BYTES = 50_000_000
 REQUEST_TIMEOUT_S = 10
-SLOW_DOWN_MBPS = 10  # ต่ำกว่านี้ video call/HD เริ่มกระตุก (Phase 2 → config.py)
-SLOW_UP_MBPS = 3
+SLOW_DOWN_MBPS = T.slow_down_mbps  # เกณฑ์อยู่ใน config.py
+SLOW_UP_MBPS = T.slow_up_mbps  # เกณฑ์อยู่ใน config.py
 
 
 class _Meter:

@@ -10,12 +10,13 @@
 import re
 import time
 
+from nta.config import THRESHOLDS as T
 from nta.models import ToolResult
 from nta.platform_cmds import WIFI_CMD, CommandError, current_os, run_command
 
 TOOL = "wifi_info"
-WEAK_DBM = -70  # ต่ำกว่านี้ = สัญญาณเริ่มแย่ (Phase 2 ย้ายไป config.py)
-LOW_RATE_MBPS = 50
+WEAK_DBM = T.wifi_weak_dbm  # เกณฑ์อยู่ใน config.py
+LOW_RATE_MBPS = T.wifi_low_rate_mbps  # เกณฑ์อยู่ใน config.py
 QUALITY = ((-60, "ดีมาก"), (-67, "ดี"), (-70, "พอใช้"), (-80, "อ่อน"))
 
 _KV = re.compile(r"^\s*([^:]+?)\s*:\s*(.*?)\s*$")

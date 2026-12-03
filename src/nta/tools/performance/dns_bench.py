@@ -12,6 +12,7 @@ import statistics
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+from nta.config import THRESHOLDS as T
 from nta.models import ToolResult
 from nta.tools.connectivity.dns_check import query
 from nta.validation import InvalidInput, validate_target
@@ -21,7 +22,7 @@ NAMES = ("google.com", "youtube.com", "facebook.com", "wikipedia.org", "github.c
 # (key, server) — server None = DNS ที่เครื่องตั้งไว้ (มักเป็น router → ISP)
 RESOLVERS = (("system", None), ("1.1.1.1", "1.1.1.1"), ("8.8.8.8", "8.8.8.8"), ("9.9.9.9", "9.9.9.9"))
 QUERY_TIMEOUT_S = 2  # 6 ชื่อ × 2 วิ = แย่สุด 12 วิ ต่อเจ้า (ทุกเจ้าวิ่งพร้อมกัน)
-SWITCH_GAIN_MS = 30  # เร็วกว่าเกินนี้ถึงจะคุ้มแนะนำให้เปลี่ยน (Phase 2 → config.py)
+SWITCH_GAIN_MS = T.dns_switch_gain_ms  # เกณฑ์อยู่ใน config.py
 
 
 def _row(key: str, queries: list[dict]) -> dict:

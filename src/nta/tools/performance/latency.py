@@ -8,6 +8,7 @@
 
 import time
 
+from nta.config import THRESHOLDS as T
 from nta.models import ToolResult
 from nta.platform_cmds import CommandError, current_os, ping_cmd, run_command
 from nta.resolve import resolve_host as _resolve
@@ -18,7 +19,7 @@ from nta.validation import InvalidInput, validate_duration, validate_target
 TOOL = "latency_monitor"
 DEFAULT_DURATION_S = 20
 CHUNK = 10  # ping ต่อก้อน (≈ 10 วิ, แย่สุด ~22 วิ ถ้าหายหมด) → ไม่เกิน cap 30 วิ
-SPIKE_WARN_PCT = 5  # spike บ่อยกว่านี้ = เตือน (นานๆ ทีแค่แจ้ง)
+SPIKE_WARN_PCT = T.spike_warn_pct  # เกณฑ์อยู่ใน config.py
 
 
 def summarize_latency(

@@ -11,13 +11,14 @@ import time
 
 import psutil
 
+from nta.config import THRESHOLDS as T
 from nta.models import ToolResult
 from nta.tools.connectivity.interfaces import classify
 
 TOOL = "network_usage"
 SAMPLE_S = 5
-BUSY_MBPS = 5  # ≈ สตรีม 1080p — เกินนี้ผลวัด latency/ความเร็วเริ่มเพี้ยน (Phase 2 → config.py)
-IDLE_MBPS = 0.5
+BUSY_MBPS = T.busy_mbps  # เกณฑ์อยู่ใน config.py
+IDLE_MBPS = T.idle_mbps  # เกณฑ์อยู่ใน config.py
 
 _sleep = time.sleep  # แยกไว้ให้เทสแทนที่ได้
 

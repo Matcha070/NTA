@@ -13,6 +13,7 @@
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+from nta.config import THRESHOLDS as T
 from nta.models import ToolResult
 from nta.tools.connectivity.gateway import get_default_gateway
 from nta.tools.performance.latency import DEFAULT_DURATION_S, latency_monitor
@@ -20,8 +21,8 @@ from nta.validation import InvalidInput, validate_duration, validate_target
 
 TOOL = "segment_latency"
 INTERNET_IP = "1.1.1.1"
-ROUTER_WARN_MS = 10  # Phase 2 ย้ายไป config.py
-ROUTER_JITTER_WARN_MS = 5
+ROUTER_WARN_MS = T.router_warn_ms  # เกณฑ์อยู่ใน config.py
+ROUTER_JITTER_WARN_MS = T.router_jitter_warn_ms  # เกณฑ์อยู่ใน config.py
 
 # (ชื่อช่วง, key ของจุดปลายช่วง, ป้ายสั้นในบรรทัดสรุป, คำอธิบายเมื่อเป็นต้นเหตุ)
 SEGMENTS = [

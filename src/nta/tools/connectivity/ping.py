@@ -10,6 +10,7 @@
 import re
 import time
 
+from nta.config import THRESHOLDS as T
 from nta.models import ToolResult
 from nta.platform_cmds import CommandError, current_os, ping_cmd, run_command
 from nta.resolve import resolve_host as _resolve
@@ -18,10 +19,9 @@ from nta.validation import InvalidInput, validate_count, validate_target
 
 TOOL = "ping_host"
 
-# เกณฑ์หยาบสำหรับ ping ครั้งเดียว — Phase 2 จะย้ายไป config.py และละเอียดขึ้นตามช่วงวัด
-LOSS_WARN_PCT = 2
-AVG_WARN_MS = 150
-JITTER_WARN_MS = 30
+LOSS_WARN_PCT = T.loss_warn_pct  # เกณฑ์อยู่ใน config.py
+AVG_WARN_MS = T.slow_ms  # เกณฑ์อยู่ใน config.py
+JITTER_WARN_MS = T.jitter_warn_ms  # เกณฑ์อยู่ใน config.py
 
 _TTL = re.compile(r"ttl[=:]\s*\d+", re.IGNORECASE)
 _TIME = re.compile(r"([=<])\s*(\d+(?:\.\d+)?)\s*ms\b", re.IGNORECASE)
