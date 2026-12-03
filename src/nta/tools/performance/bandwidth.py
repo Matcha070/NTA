@@ -1,0 +1,177 @@
+"""bandwidth_test ⚠️ — วัดความเร็ว download/upload กับ speed.cloudflare.com
+
+แนวคิด:
+- โหลด/ส่งข้อมูลขยะให้เร็วที่สุด แล้วนับ byte ÷ เวลา → Mbps (= byte × 8 / วินาที / 1,000,000)
+- เปิด 4 การเชื่อมต่อพร้อมกัน: TCP เส้นเดียวต้องรอ ACK เป็นช่วงๆ เติมท่อกว้างๆ ไม่เต็ม
+- ใช้ data จริง → ต้องถามก่อน (confirm.py) + มีเพดาน: ≤ 10 วิ/ทิศ, ↓ ≤ 250 MB, ↑ ≤ 50 MB
+- server ส่ง public IP ของเรากลับมาใน header (cf-meta-ip) → ไม่เก็บเด็ดขาด
+  เก็บแค่รหัสศูนย์ข้อมูลท้าย cf-ray (เช่น BKK) ไว้บอกว่าวัดกับ server ที่ไหน
+"""
+
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+import httpx
+
+from nta.models import ToolResult
+
+TOOL = "bandwidth_test"
+BASE_URL = "https://speed.cloudflare.com"
+STREAMS = 4
+PHASE_S = 10  # ต่อทิศ
+DOWN_CHUNK = 25_000_000  # byte ต่อ 1 คำขอ download
+UP_CHUNK = 2_000_000  # byte ต่อ 1 คำขอ upload (เล็ก = นับได้ละเอียด)
+DOWN_CAP_BYTES = 250_000_000
+UP_CAP_BYTES = 50_000_000
+REQUEST_TIMEOUT_S = 10
+SLOW_DOWN_MBPS = 10  # ต่ำกว่านี้ video call/HD เริ่มกระตุก (Phase 2 → config.py)
+SLOW_UP_MBPS = 3
+
+
+class _Meter:
+    """ตัวนับ byte ที่หลาย thread บวกพร้อมกันได้"""
+
+    def __init__(self, cap: int, deadline: float):
+        self.cap, self.deadline = cap, deadline
+        self.bytes = 0
+        self.colo: str | None = None
+        self._lock = threading.Lock()
+
+    def add(self, n: int) -> None:
+        with self._lock:
+            self.bytes += n
+
+    @property
+    def done(self) -> bool:
+        return self.bytes >= self.cap or time.perf_counter() >= self.deadline
+
+    def note_server(self, response: httpx.Response) -> None:
+        ray = response.headers.get("cf-ray", "")  # เช่น 8f00aa11bb22cc33-BKK
+        if self.colo is None and "-" in ray:
+            self.colo = ray.rsplit("-", 1)[1]
+
+
+def _download(client: httpx.Client, meter: _Meter) -> None:
+    while not meter.done:
+        with client.stream("GET", f"{BASE_URL}/__down", params={"bytes": DOWN_CHUNK}) as r:
+            r.raise_for_status()
+            meter.note_server(r)
+            for chunk in r.iter_bytes(65_536):
+                meter.add(len(chunk))
+                if meter.done:
+                    break
+
+
+def _upload(client: httpx.Client, meter: _Meter) -> None:
+    payload = b"0" * UP_CHUNK
+    while not meter.done:
+        r = client.post(f"{BASE_URL}/__up", content=payload)
+        r.raise_for_status()
+        meter.note_server(r)
+        meter.add(len(payload))
+
+
+def measure(direction: str, transport: httpx.BaseTransport | None = None) -> dict:
+    """วัด 1 ทิศ ("down" | "up") → {"bytes", "seconds", "error", "colo", "capped"}"""
+    worker, cap = (_download, DOWN_CAP_BYTES) if direction == "down" else (_upload, UP_CAP_BYTES)
+    t0 = time.perf_counter()
+    meter = _Meter(cap, t0 + PHASE_S)
+    errors: list[BaseException] = []
+    with httpx.Client(transport=transport, timeout=REQUEST_TIMEOUT_S) as client:
+
+        def run() -> None:
+            try:
+                worker(client, meter)
+            except (httpx.HTTPError, OSError) as e:
+                errors.append(e)
+
+        with ThreadPoolExecutor(max_workers=STREAMS) as pool:
+            for _ in range(STREAMS):
+                pool.submit(run)
+    seconds = time.perf_counter() - t0
+    return {
+        "bytes": meter.bytes,
+        "seconds": seconds,  # ไม่ปัดตรงนี้ — ปัดก่อนหารจะได้ 0 วิ ตอนเร็วมากๆ
+        "error": type(errors[0]).__name__ if errors and not meter.bytes else None,
+        "colo": meter.colo,
+        "capped": meter.bytes >= cap,
+    }
+
+
+def _mbps(phase: dict) -> float | None:
+    if not phase["bytes"] or not phase["seconds"]:
+        return None
+    return round(phase["bytes"] * 8 / phase["seconds"] / 1_000_000, 1)
+
+
+def _level(down: float) -> str:
+    if down >= 100:
+        return "เร็วมาก — สตรีม 4K หลายจอพร้อมกันได้"
+    if down >= 25:
+        return "ดี — พอสำหรับสตรีม 4K 1 จอ"
+    if down >= SLOW_DOWN_MBPS:
+        return "พอใช้ — HD / video call ได้"
+    return "ช้า — video call/สตรีม HD อาจกระตุก"
+
+
+def summarize_bandwidth(down: dict, up: dict, duration_ms: int = 0) -> ToolResult:
+    down_mbps, up_mbps = _mbps(down), _mbps(up)
+    used_mb = round((down["bytes"] + up["bytes"]) / 1_000_000)
+    colo = down.get("colo") or up.get("colo")
+
+    if down_mbps is None:
+        status = "fail"
+        summary = (
+            f"ติดต่อ speed test server ไม่ได้ ({down['error'] or 'ไม่ได้ข้อมูลเลย'}) "
+            "— ไม่ได้ต่อเน็ต หรือเครือข่ายนี้บล็อก speed.cloudflare.com"
+        )
+    else:
+        up_text = f"↑ {up_mbps:g} Mbps" if up_mbps is not None else f"↑ วัดไม่ได้ ({up['error']})"
+        summary = (
+            f"↓ {down_mbps:g} Mbps (≈ {round(down_mbps / 8, 1):g} MB/s) · {up_text}"
+            + (f" · server {colo}" if colo else "")
+            + f" · ใช้ data ~{used_mb} MB — {_level(down_mbps)}"
+        )
+        problems = []
+        if down_mbps < SLOW_DOWN_MBPS:
+            problems.append("download ช้า")
+        if up_mbps is None:
+            problems.append("วัด upload ไม่ได้")
+        elif up_mbps < SLOW_UP_MBPS:
+            problems.append("upload ช้า — video call/ส่งไฟล์ขึ้น cloud จะช้า")
+        status = "warn" if problems else "pass"
+        if problems:
+            summary += " ⚠️ " + ", ".join(problems)
+        if down.get("capped") or up.get("capped"):
+            summary += " · ℹ️ ถึงเพดาน data ก่อนครบเวลา (ความเร็วจริงอาจสูงกว่านี้เล็กน้อย)"
+
+    return ToolResult(
+        tool=TOOL,
+        status=status,
+        summary=summary,
+        data={
+            "down_mbps": down_mbps,
+            "up_mbps": up_mbps,
+            "down_bytes": down["bytes"],
+            "up_bytes": up["bytes"],
+            "data_used_mb": used_mb,
+            "server": colo,
+            "down_seconds": round(down["seconds"], 2),
+            "up_seconds": round(up["seconds"], 2),
+            "capped": bool(down.get("capped") or up.get("capped")),
+        },
+        duration_ms=duration_ms,
+    )
+
+
+def _transport() -> httpx.BaseTransport | None:
+    return None  # None = เน็ตจริง · เทสแทนที่ด้วย server ปลอม
+
+
+def bandwidth_test() -> ToolResult:
+    """⚠️ วัด download แล้วตามด้วย upload (ทิศละ ≤ 10 วิ) — ต้องผ่าน confirm ก่อนเรียก"""
+    t0 = time.perf_counter()
+    down = measure("down", _transport())
+    up = measure("up", _transport()) if down["bytes"] else {**down, "bytes": 0}
+    return summarize_bandwidth(down, up, int((time.perf_counter() - t0) * 1000))

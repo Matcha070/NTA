@@ -12,6 +12,7 @@ from nta.tools.connectivity.ping import ping_host
 from nta.tools.connectivity.tcp import tcp_port_check
 from nta.tools.connectivity.traceroute import traceroute
 from nta.tools.connectivity.wifi import wifi_info
+from nta.tools.performance.bandwidth import bandwidth_test
 from nta.tools.performance.dns_bench import dns_benchmark
 from nta.tools.performance.latency import latency_monitor
 from nta.tools.performance.segment import segment_latency
@@ -34,4 +35,5 @@ TOOL_REGISTRY: dict[str, Callable[..., ToolResult]] = {
     "tcp_latency": tcp_latency,
     "network_usage": network_usage,
     "dns_benchmark": dns_benchmark,
+    "bandwidth_test": bandwidth_test,  # ⚠️ ต้องผ่าน confirm.py ก่อน
 }

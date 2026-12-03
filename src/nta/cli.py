@@ -10,6 +10,7 @@ from rich.console import Console
 
 from nta import __version__
 from nta.check import DEFAULT_TARGET, run_check, tally
+from nta.confirm import confirm, needs_confirm
 from nta.explain import EXPLAIN
 from nta.report import render_check, render_result
 from nta.tools import TOOL_REGISTRY
@@ -71,6 +72,9 @@ def tool_cmd(
     duration: int | None = typer.Option(
         None, "--duration", "-d", help="วัดกี่วินาที (latency_monitor, segment_latency: 5–60)"
     ),
+    yes: bool = typer.Option(
+        False, "--yes", "-y", help="ยืนยันล่วงหน้าสำหรับ tool ⚠️ (ใช้ data เยอะ/ส่งข้อมูลออก)"
+    ),
 ) -> None:
     """รัน tool ทีละตัวด้วยมือ"""
     func = TOOL_REGISTRY.get(name)
@@ -103,6 +107,13 @@ def tool_cmd(
     if explain and info:
         console.print(f"🔍 [bold]กำลังทำอะไร:[/bold] {info['what']}")
         console.print(f"🤔 [bold]ทำไม:[/bold] {info['why']}")
+
+    def ask(prompt: str) -> str:
+        return console.input(prompt, markup=False)  # ไม่งั้น Rich กิน [y/N] เป็น markup
+
+    if needs_confirm(name) and not yes and not confirm(name, kwargs, ask=ask):
+        console.print(f"[yellow]ไม่ได้รัน {name}[/yellow] (ไม่ได้ยืนยัน) — ใส่ --yes ถ้าตั้งใจรัน")
+        raise typer.Exit(1)
 
     result = func(**kwargs)
 

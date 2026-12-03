@@ -39,6 +39,41 @@ def test_tool_json_output(monkeypatch):
     assert '"status": "pass"' in result.output
 
 
+def heavy_tool(ran):
+    def bandwidth_test() -> ToolResult:
+        ran.append(True)
+        return ToolResult(tool="bandwidth_test", status="pass", summary="↓ 100 Mbps", duration_ms=1)
+
+    return bandwidth_test
+
+
+def test_heavy_tool_declined_does_not_run(monkeypatch):
+    ran = []
+    monkeypatch.setitem(TOOL_REGISTRY, "bandwidth_test", heavy_tool(ran))
+    result = runner.invoke(app, ["tool", "bandwidth_test"], input="n\n")
+    assert ran == []
+    assert result.exit_code == 1
+    assert "MB" in result.output  # บอกต้นทุนก่อนถาม
+    assert "[y/N]" in result.output  # Rich ต้องไม่กิน [y/N] เป็น markup
+    assert "ไม่ได้รัน" in result.output
+
+
+def test_heavy_tool_runs_after_yes(monkeypatch):
+    ran = []
+    monkeypatch.setitem(TOOL_REGISTRY, "bandwidth_test", heavy_tool(ran))
+    result = runner.invoke(app, ["tool", "bandwidth_test"], input="y\n")
+    assert ran == [True]
+    assert result.exit_code == 0
+
+
+def test_heavy_tool_with_yes_flag_skips_question(monkeypatch):
+    ran = []
+    monkeypatch.setitem(TOOL_REGISTRY, "bandwidth_test", heavy_tool(ran))
+    result = runner.invoke(app, ["tool", "bandwidth_test", "--yes"])
+    assert ran == [True]
+    assert "[y/N]" not in result.output
+
+
 def test_unknown_tool_rejected():
     result = runner.invoke(app, ["tool", "rm_everything"])
     assert result.exit_code == 2
