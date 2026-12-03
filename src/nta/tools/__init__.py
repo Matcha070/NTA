@@ -1,0 +1,10 @@
+"""ทะเบียน tools — เรียกได้เฉพาะชื่อที่อยู่ในนี้ (allowlist)"""
+
+from collections.abc import Callable
+
+from nta.models import ToolResult
+from nta.tools.connectivity.interfaces import get_interfaces
+
+TOOL_REGISTRY: dict[str, Callable[..., ToolResult]] = {
+    "get_interfaces": get_interfaces,
+}

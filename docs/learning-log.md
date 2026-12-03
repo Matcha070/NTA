@@ -42,3 +42,20 @@
    - demo: `curl localhost:11435` → `(7) Failed to connect ... after 21 ms` (ปฏิเสธเร็ว)
    - `netstat -ano` เห็น `127.0.0.1:11434 LISTENING` → Ollama รอเฉพาะ **loopback** = เครื่องอื่นต่อเข้ามาไม่ได้ (ตรงกฎความปลอดภัยข้อ 6)
    - **localhost = loopback** adapter เสมือนในระบบปฏิบัติการ ข้อมูลไม่ผ่านการ์ด Wi-Fi เลย → ใช้ได้แม้เน็ตล่ม = เหตุผลที่ NTA ใช้ local LLM
+
+---
+
+## Phase 1A — Connectivity tools (เริ่ม 2026-12-03)
+
+### validation.py
+- **command injection** (`google.com; rm -rf /`) กัน 2 ชั้น: ไม่ใช้ shell (ส่งคำสั่งเป็น list) + ตรวจรูปแบบ target
+- **argument injection** (`-t`) — แม้ไม่ใช้ shell ถ้า target ขึ้นต้นด้วย `-` โปรแกรมจะคิดว่าเป็น option
+- **allowlist ดีกว่า denylist** — รับเฉพาะรูปแบบที่ถูก (IP / hostname RFC 1123) แทนการไล่ห้ามตัวอักษร
+- `999.1.1.1` หน้าตาเหมือน hostname ที่ถูก → ต้องกฎเพิ่ม "ท่อนสุดท้ายห้ามเป็นตัวเลขล้วน"
+- **TDD**: เขียนเทสก่อน → เห็นมันพัง → เขียนโค้ดให้ผ่าน
+
+### get_interfaces
+- **adapter** up/down, จริง (physical) vs เสมือน (VPN, loopback)
+- **IP + subnet mask** `/24` = 24 bit แรกเป็น "ชื่อซอย"; **DHCP** = router แจก IP; **APIPA** `169.254.x.x` = DHCP ไม่ตอบ
+- 🪤 กับดักที่เจอจากเครื่องจริง: Windows ใส่ `169.254.x.x` ค้างไว้ใน adapter ที่ **down** ด้วย → ต้องดู APIPA เฉพาะ adapter ที่ up ไม่งั้นเตือนผิดตลอด
+- `speed_mbps: 1201` ของ Wi-Fi = **link rate** (ความเร็วคุยระหว่างเครื่องกับ router) ≠ ความเร็วเน็ตจริง
