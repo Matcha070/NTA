@@ -15,6 +15,7 @@ from nta.tools.connectivity.wifi import wifi_info
 from nta.tools.performance.latency import latency_monitor
 from nta.tools.performance.segment import segment_latency
 from nta.tools.performance.tcp_latency import tcp_latency
+from nta.tools.performance.usage import network_usage
 
 TOOL_REGISTRY: dict[str, Callable[..., ToolResult]] = {
     "get_interfaces": get_interfaces,
@@ -30,4 +31,5 @@ TOOL_REGISTRY: dict[str, Callable[..., ToolResult]] = {
     "latency_monitor": latency_monitor,
     "segment_latency": segment_latency,
     "tcp_latency": tcp_latency,
+    "network_usage": network_usage,
 }

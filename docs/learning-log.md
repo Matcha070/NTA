@@ -242,3 +242,11 @@ bufferbloat = ถนนโล่ง แต่พอมีรถบรรทุ�
   → timeout ต้อง > 2 วิ ไม่งั้นรายงานเป็น timeout (เหมือนโดน firewall) ผิดๆ จึงตั้ง 2.5 วิ
 - refactor: ดึง `connect_once` ออกจาก tcp_port_check ให้ 2 tool ใช้กฎแยก refused/timeout/unreachable ชุดเดียวกัน
 - **ผลจริง google.com:** TCP median 20.3 ms vs ping avg 19.4 ms → ใกล้กันมาก; TCP ละเอียดถึงทศนิยมและวัดเร็วกว่า (0.9 vs 4.1 วิ)
+## Phase 1B — network_usage (เครื่องนี้กำลังใช้เน็ตเท่าไหร่)
+- **Concept:** การ์ดเครือข่ายมีตัวนับ byte สะสม (เหมือนมิเตอร์น้ำ) → อ่าน 2 ครั้งห่าง 5 วิ ลบกัน = ความเร็วตอนนี้
+- **Mbps vs MB/s:** 1 byte = 8 bit → เน็ต 1000 Mbps โหลดจริง ≈ 125 MB/s (ISP ขายเป็น Mbps, Steam/Chrome แสดง MB/s)
+  - คิดมือ: 625,000 byte ใน 5 วิ = 125,000 byte/วิ × 8 = 1 Mbps
+- ดูก่อนวัด latency: ถ้าเครื่องโหลดอะไรอยู่ (Update, เกม, cloud sync) ping สูงเอง → อย่าเพิ่งโทษ ISP
+- ยอดรวมนับเฉพาะ adapter จริง — traffic ผ่าน VPN ถูกนับที่ Wi-Fi ด้วย บวกรวมจะนับซ้ำ
+- ข้อจำกัด: เห็นเฉพาะเครื่องนี้ ไม่เห็นมือถือ/ทีวีในบ้าน (ต้องดูหน้า admin ของ router)
+- **ผลจริง:** ↓ 0 ↑ 0 Mbps, ไม่มี packet เสีย → เครื่องว่าง เหมาะกับการวัด
