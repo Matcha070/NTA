@@ -402,9 +402,9 @@ EXPLAIN["ping_host"] = {
 
 ### Phase 1A — Connectivity tools (ไม่มี AI) (2–3 วัน)
 **Concept ที่สอน:** IP/subnet/DHCP → gateway → ICMP → DNS → TCP/port → HTTP/TLS → traceroute → captive portal (สอนทีละตัวก่อนเขียน tool นั้น)
-- [ ] `models.py`, `validation.py` + เทส (input อันตราย เช่น `"google.com; rm -rf /"` ต้องถูกปฏิเสธ)
-- [ ] เขียน tools ของ `core` (ยกเว้น lookup_concept/enable_tools/report_plan/show_report) และ `connectivity` **ทีละตัว** แต่ละตัวมี: ฟังก์ชันคืน `ToolResult`, parser + เทส fixture 3 OS, คำสั่ง `nta tool <name> <target>`, ข้อความใน `explain.py`
-- [ ] `nta check` = ชุดพื้นฐาน แสดงตาราง ✅/⚠️/❌
+- [x] `models.py`, `validation.py` + เทส (input อันตราย เช่น `"google.com; rm -rf /"` ต้องถูกปฏิเสธ)
+- [x] เขียน tools ของ `core` (ยกเว้น lookup_concept/enable_tools/report_plan/show_report) และ `connectivity` **ทีละตัว** แต่ละตัวมี: ฟังก์ชันคืน `ToolResult`, parser + เทส fixture 3 OS, คำสั่ง `nta tool <name> <target>`, ข้อความใน `explain.py`
+- [x] `nta check` = ชุดพื้นฐาน แสดงตาราง ✅/⚠️/❌
 **เสร็จเมื่อ:** ทุก tool มีเทส parser, `nta check` บนเครื่องจริงถูกต้อง
 
 ### Phase 1B — Performance + NAT tools (ไม่มี AI) (2–3 วัน)

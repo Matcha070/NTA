@@ -11,9 +11,11 @@ from nta.tools.connectivity.interfaces import get_interfaces
 from nta.tools.connectivity.ping import ping_host
 from nta.tools.connectivity.tcp import tcp_port_check
 from nta.tools.connectivity.traceroute import traceroute
+from nta.tools.connectivity.wifi import wifi_info
 
 TOOL_REGISTRY: dict[str, Callable[..., ToolResult]] = {
     "get_interfaces": get_interfaces,
+    "wifi_info": wifi_info,
     "get_default_gateway": get_default_gateway,
     "ping_host": ping_host,
     "captive_portal_check": captive_portal_check,

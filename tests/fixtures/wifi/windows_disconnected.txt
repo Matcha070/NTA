@@ -1,0 +1,12 @@
+
+There is 1 interface on the system: 
+
+    Name                   : Wi-Fi
+    Description            : Example WiFi 6 802.11ax PCIe Adapter
+    GUID                   : 00000000-0000-0000-0000-000000000000
+    Physical address       : 02:00:00:00:00:01
+    Interface type         : Primary
+    State                  : disconnected
+    Radio status           : Hardware On
+                             Software On
+

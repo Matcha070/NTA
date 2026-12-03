@@ -164,3 +164,28 @@
 | ผลจริง (google.com) | |
 |---|---|
 | ✅ 7 ⚠️ 1 · ~8.5 วิ | ⚠️ ping 1.1.1.1 jitter 85 ms (19–167 ms) ทั้งที่ ping router นิ่ง (9–11 ms) → ความแกว่งเกิด **หลัง router** (ฝั่ง ISP / ช่วงที่มีคนในบ้านใช้เน็ตหนัก) ไม่ใช่ Wi-Fi ในบ้าน |
+### wifi_info
+- Wi-Fi = คุยกับ router ทางคลื่นวิทยุ เหมือนตะโกนข้ามห้อง: ไกล/มีกำแพง = เสียงเบา
+- **dBm** (ติดลบ ยิ่งใกล้ 0 ยิ่งแรง): -50 ดีมาก · -67 พอ video call · < -70 เริ่มแย่ · < -80 หลุดบ่อย
+  Windows รุ่นเก่าบอกแค่ % → ประมาณ dBm = % / 2 - 100
+- **ย่าน**: 2.4 GHz ไปไกล ทะลุกำแพงดี แต่ช้าและแออัด (เพื่อนบ้าน, Bluetooth, ไมโครเวฟ) · 5/6 GHz เร็วแต่ระยะสั้น
+- **channel** = เลนย่อยในย่าน · **link rate** = ความเร็วสูงสุดทางทฤษฎีระหว่างเครื่องกับ router (สัญญาณอ่อน → ตก)
+- parser Windows **ไม่ผูกภาษา**: จับจากรูปแบบค่า (`87%`, `-50`, `5 GHz`, `802.11ax`, หัวข้อที่มี `(Mbps)`) — เทสด้วย fixture ภาษาไทยจำลอง
+- 🔒 output มีชื่อ Wi-Fi (SSID), MAC ของ router (BSSID) และ MAC เครื่อง → fixtures ใช้ค่าสมมุติทั้งหมด
+- เพิ่มเป็นขั้นที่ 2 ของ `nta check` (สายช่วงแรกจากเครื่องถึง router)
+
+| ผลจริง | |
+|---|---|
+| Wi-Fi บ้าน | ✅ 5 GHz ch 100 · Wi-Fi 6 (802.11ax) · -50 dBm (87%) = ดีมาก · link 1201 Mbps |
+| `nta check` รอบสอง | ✅ 9/9 · ping 1.1.1.1 รอบนี้นิ่ง 14–20 ms (รอบก่อน 19–167 ms) → ความแกว่งเป็น **บางช่วงเวลา** เกิดหลัง router ไม่ใช่ Wi-Fi |
+
+## ✅ สรุป Phase 1A
+- tools 9 ตัว: get_interfaces, wifi_info, get_default_gateway, ping_host, dns_lookup, tcp_port_check, http_check, traceroute, captive_portal_check
+- `nta tool <name>` รันทีละตัว (`--explain` แบบมือใหม่) · `nta check` = ชุดตรวจ bottom-up 9 ขั้นเป็นตาราง
+- ความปลอดภัย: ไม่ใช้ shell, ตรวจ target ทุกครั้ง, จำกัดค่า (count/hops/port/timeout), tools อ่านอย่างเดียว
+- เทส 220 ข้อ (parser ทุก OS ใช้ fixture, network ใช้ของปลอม/MockTransport)
+- บทเรียนการทำงาน: รันบนเครื่องจริงเจอบั๊กที่เทสไม่จับ 3 ครั้ง (DNS NXDOMAIN, TLS stage, traceroute hop limit) → เขียนเทสก่อนแก้ทุกครั้ง
+
+### คำถามทบทวน Phase 1A (รอ Matcha ตอบ)
+1. `nta check` ได้ ✅ ping router (2 ms) และ Wi-Fi -50 dBm แต่ ⚠️ ping 1.1.1.1 jitter สูง — ปัญหาน่าจะอยู่ช่วงไหน และทำไมการย้ายเข้าใกล้ router ถึงไม่น่าช่วย?
+2. ต่อ Wi-Fi ร้านกาแฟ: ping 1.1.1.1 ✅ แต่ captive portal ❌ และ HTTPS ❌ "certificate ใช้ไม่ได้" — เกิดอะไรขึ้น และทำไม ping ถึงผ่านทั้งที่เข้าเว็บไม่ได้?

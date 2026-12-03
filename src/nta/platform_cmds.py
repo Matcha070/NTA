@@ -27,6 +27,14 @@ GATEWAY_CMD: dict[str, list[str]] = {
 }
 
 
+# คำสั่งอ่านสถานะ Wi-Fi ที่ต่ออยู่ (read-only — ไม่สแกนใหม่ ไม่สลับเครือข่าย)
+WIFI_CMD: dict[str, list[str]] = {
+    "windows": ["netsh", "wlan", "show", "interfaces"],
+    "linux": ["nmcli", "-t", "-f", "ACTIVE,SSID,SIGNAL,CHAN,FREQ,RATE", "dev", "wifi"],
+    "macos": ["system_profiler", "SPAirPortDataType"],
+}
+
+
 def ping_cmd(os_name: str, ip: str, count: int) -> list[str]:
     """คำสั่ง ping ของแต่ละ OS — รอคำตอบแต่ละครั้งไม่เกิน 2 วินาที
 

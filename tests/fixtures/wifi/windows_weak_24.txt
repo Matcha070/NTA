@@ -1,0 +1,24 @@
+
+There is 1 interface on the system: 
+
+    Name                   : Wi-Fi
+    Description            : Example 802.11n USB Adapter
+    GUID                   : 00000000-0000-0000-0000-000000000000
+    Physical address       : 02:00:00:00:00:02
+    State                  : connected
+    SSID                   : Dorm-WiFi
+    BSSID                  : 02:00:00:00:00:bb
+    Network type           : Infrastructure
+    Radio type             : 802.11n
+    Authentication         : WPA2-Personal
+    Cipher                 : CCMP
+    Connection mode        : Auto Connect
+    Band                   : 2.4 GHz
+    Channel                : 6
+    Receive rate (Mbps)    : 26
+    Transmit rate (Mbps)   : 39
+    Signal                 : 40% 
+    Profile                : Dorm-WiFi 
+
+    Hosted network status  : Not available
+

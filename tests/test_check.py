@@ -23,6 +23,10 @@ def fake_tools(monkeypatch):
         calls.append(("get_interfaces",))
         return result("get_interfaces", outcome["get_interfaces"])
 
+    def wifi():
+        calls.append(("wifi_info",))
+        return result("wifi_info")
+
     def gateway():
         calls.append(("get_default_gateway",))
         gw = outcome["gateway"]
@@ -50,6 +54,7 @@ def fake_tools(monkeypatch):
 
     for name, func in {
         "get_interfaces": interfaces,
+        "wifi_info": wifi,
         "get_default_gateway": gateway,
         "ping_host": ping,
         "captive_portal_check": captive,
@@ -66,6 +71,7 @@ def test_bottom_up_order_and_arguments(fake_tools):
     steps = run_check("github.com")
     assert calls == [
         ("get_interfaces",),
+        ("wifi_info",),
         ("get_default_gateway",),
         ("ping_host", "192.168.1.1"),  # ping router ด้วย IP จากขั้น gateway
         ("ping_host", "1.1.1.1"),
@@ -74,7 +80,7 @@ def test_bottom_up_order_and_arguments(fake_tools):
         ("tcp_port_check", "github.com", 443),
         ("http_check", "github.com", "https"),
     ]
-    assert len(steps) == 8
+    assert len(steps) == 9
     assert all(s.result is not None for s in steps)
 
 
@@ -82,10 +88,10 @@ def test_no_gateway_skips_only_router_ping(fake_tools):
     calls, outcome = fake_tools
     outcome["gateway"] = None
     steps = run_check("github.com")
-    router = steps[2]
+    router = steps[3]
     assert router.result is None and "gateway" in router.skipped
     assert ("ping_host", "1.1.1.1") in calls
-    assert len(calls) == 7
+    assert len(calls) == 8
 
 
 def test_no_ip_skips_everything_after(fake_tools):
@@ -94,7 +100,7 @@ def test_no_ip_skips_everything_after(fake_tools):
     steps = run_check("github.com")
     assert calls == [("get_interfaces",)]  # ไม่เสียเวลารอ timeout ขั้นที่เหลือ
     assert all(s.skipped for s in steps[1:])
-    assert len(steps) == 8
+    assert len(steps) == 9
 
 
 def test_ip_target_skips_dns(fake_tools):
@@ -108,12 +114,12 @@ def test_ip_target_skips_dns(fake_tools):
 def test_on_step_reports_progress(fake_tools):
     seen = []
     run_check("github.com", on_step=lambda step: seen.append(step.tool))
-    assert seen[0] == "get_interfaces" and len(seen) == 8
+    assert seen[0] == "get_interfaces" and len(seen) == 9
 
 
 def test_tally_counts_statuses(fake_tools):
     counts = tally(run_check("github.com"))
-    assert counts == {"pass": 6, "warn": 1, "fail": 1, "error": 0, "skipped": 0}
+    assert counts == {"pass": 7, "warn": 1, "fail": 1, "error": 0, "skipped": 0}
 
 
 # ---------- คำสั่ง nta check ----------

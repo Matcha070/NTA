@@ -1,0 +1,28 @@
+
+There is 1 interface on the system: 
+
+    Name                   : Wi-Fi
+    Description            : Example WiFi 6 802.11ax PCIe Adapter
+    GUID                   : 00000000-0000-0000-0000-000000000000
+    Physical address       : 02:00:00:00:00:01
+    Interface type         : Primary
+    State                  : connected
+    SSID                   : HomeNet_5G
+    AP BSSID               : 02:00:00:00:00:aa
+    Band                   : 5 GHz
+    Channel                : 100
+    Connected Akm-cipher   : [ akm = 00-0f-ac:02, cipher =  00-0f-ac:04 ]
+    Network type           : Infrastructure
+    Radio type             : 802.11ax
+    Authentication         : WPA2-Personal
+    Cipher                 : CCMP
+    Connection mode        : Auto Connect
+    Receive rate (Mbps)    : 1201
+    Transmit rate (Mbps)   : 1201
+    Signal                 : 87% 
+    Rssi                   : -50
+    Profile                : HomeNet_5G 
+    QoS MSCS Configured         : 0
+    QoS Map Configured          : 0
+    QoS Map Allowed by Policy   : 0
+
