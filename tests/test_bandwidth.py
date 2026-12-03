@@ -115,6 +115,16 @@ def test_upload_counts_posted_bytes(small):
     assert result["capped"] is True
 
 
+def test_upload_never_goes_over_the_promised_cap(small, monkeypatch):
+    # ผลจริงครั้งแรก: บอกผู้ใช้ ≤ 50 MB แต่ใช้ 56 MB — 4 เส้นเริ่มส่งพร้อมกันก่อนจะนับ
+    monkeypatch.setattr(bw, "UP_CHUNK", 30_000)  # 100,000 ÷ 30,000 ไม่ลงตัว
+    uploads = []
+    result = measure("up", transport=fake_server(uploads))
+    assert sum(uploads) <= bw.UP_CAP_BYTES
+    assert result["bytes"] == 90_000  # 3 ก้อน — ก้อนที่ 4 จะเกินเพดาน จึงไม่ส่ง
+    assert result["capped"] is True
+
+
 def test_unreachable_server_is_error(small):
     def handler(request):
         raise httpx.ConnectError("no route")

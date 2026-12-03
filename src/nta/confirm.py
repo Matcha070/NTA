@@ -12,7 +12,7 @@ from collections.abc import Callable
 CONFIRM_TOOLS: dict[str, str] = {
     "bandwidth_test": (
         "โหลด/ส่งข้อมูลทดสอบกับ speed.cloudflare.com ~20 วินาที "
-        "ใช้ data สูงสุด ~300 MB (download ≤ 250 MB + upload ≤ 50 MB) "
+        "ใช้ data สูงสุด ~300 MB (download ~250 MB + upload ≤ 50 MB) "
         "— ถ้าต่อ hotspot หรือเน็ตจำกัดปริมาณ ควรตอบ n"
     ),
 }

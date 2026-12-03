@@ -35,12 +35,29 @@ class _Meter:
     def __init__(self, cap: int, deadline: float):
         self.cap, self.deadline = cap, deadline
         self.bytes = 0
+        self.reserved = 0  # byte ที่จองไว้แล้ว (รวมก้อนที่กำลังส่ง)
+        self.hit_cap = False
         self.colo: str | None = None
         self._lock = threading.Lock()
 
     def add(self, n: int) -> None:
         with self._lock:
             self.bytes += n
+
+    def reserve(self, n: int) -> bool:
+        """จองโควตาก่อนส่ง — กัน 4 เส้นเริ่มส่งพร้อมกันจนเกินเพดาน (เคยใช้จริง 56 จาก 50 MB)"""
+        with self._lock:
+            if time.perf_counter() >= self.deadline:
+                return False
+            if self.reserved + n > self.cap:
+                self.hit_cap = True
+                return False
+            self.reserved += n
+            return True
+
+    @property
+    def capped(self) -> bool:
+        return self.hit_cap or self.bytes >= self.cap
 
     @property
     def done(self) -> bool:
@@ -65,7 +82,7 @@ def _download(client: httpx.Client, meter: _Meter) -> None:
 
 def _upload(client: httpx.Client, meter: _Meter) -> None:
     payload = b"0" * UP_CHUNK
-    while not meter.done:
+    while meter.reserve(len(payload)):
         r = client.post(f"{BASE_URL}/__up", content=payload)
         r.raise_for_status()
         meter.note_server(r)
@@ -95,7 +112,7 @@ def measure(direction: str, transport: httpx.BaseTransport | None = None) -> dic
         "seconds": seconds,  # ไม่ปัดตรงนี้ — ปัดก่อนหารจะได้ 0 วิ ตอนเร็วมากๆ
         "error": type(errors[0]).__name__ if errors and not meter.bytes else None,
         "colo": meter.colo,
-        "capped": meter.bytes >= cap,
+        "capped": meter.capped,
     }
 
 
