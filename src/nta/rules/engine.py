@@ -1,6 +1,9 @@
-"""quick_diagnose — อ่านผล tools ทั้งชุด แล้วชี้ "ต้นเหตุ" ตาม decision tree ใน plan.md (2.3)
+"""Rule engine — อ่านผล tools ทั้งชุด แล้วชี้ "ต้นเหตุ" ตาม decision tree ใน plan.md
 
-แนวคิด:
+- quick_diagnose = กิ่ง "ต่อไม่ติด" (2.3, ผลจาก nta check)
+- slow_diagnose = กิ่ง "ช้า/ปิงสูง" (2.5, ผลจาก nta perf): ช่วง A/B/C → bufferbloat → bandwidth
+
+แนวคิด (กิ่งต่อไม่ติด):
 - ไล่จากชั้นล่างขึ้นบน: IP → gateway → captive portal → ping → DNS → TCP → HTTPS
   (เหมือนหมอห้องฉุกเฉินที่ดูการหายใจก่อน แล้วค่อยดูกระดูกหัก)
 - เจอชั้นแรกที่พัง = ต้นเหตุ → หยุด เพราะชั้นที่สูงกว่าพังตามเป็นผลที่ตามมา ไม่ต้องรายงานซ้ำ
@@ -11,6 +14,7 @@
 from dataclasses import dataclass, field
 from typing import Literal
 
+from nta.config import THRESHOLDS as T
 from nta.models import ToolResult
 
 Severity = Literal["fail", "warn", "info"]
@@ -282,12 +286,26 @@ def _side_notes(by: dict[str, ToolResult]) -> list[Finding]:
 
 CHECKS = (_check_ip, _check_gateway, _check_captive)  # ก่อน ping
 LATER_CHECKS = (_check_dns, _check_tcp, _check_http)  # หลัง ping
+EMPTY = Diagnosis("⚠️ ไม่มีผลการตรวจให้วิเคราะห์", "warn", [])
+
+
+def _conclude(root: Finding | None, notes: list[Finding], ok_headline: str) -> Diagnosis:
+    """รวมต้นเหตุ + ข้อสังเกต เป็น Diagnosis (ใช้ร่วมกันทั้งกิ่ง "ต่อไม่ติด" และ "ช้า")"""
+    if root:
+        icon = "❌" if root.severity == "fail" else "⚠️"
+        return Diagnosis(f"{icon} {root.what}", root.severity, [root, *notes])
+    warns = [f for f in notes if f.severity == "warn"]
+    if warns:
+        more = f" (และอีก {len(warns) - 1} ข้อ)" if len(warns) > 1 else ""
+        return Diagnosis(f"⚠️ {warns[0].what}{more}", "warn", notes)
+    extra = f" — มีข้อสังเกต {len(notes)} ข้อ" if notes else ""
+    return Diagnosis(f"✅ {ok_headline}{extra}", "pass", notes)
 
 
 def quick_diagnose(results: list[ToolResult]) -> Diagnosis:
-    """ไล่ decision tree แบบ bottom-up → Diagnosis (ต้นเหตุ 1 ข้อ หรือข้อสังเกตรอง)"""
+    """กิ่ง "ต่อไม่ติด" (plan 2.3): ไล่ bottom-up → ต้นเหตุ 1 ข้อ หรือข้อสังเกตรอง"""
     if not results:
-        return Diagnosis("⚠️ ไม่มีผลการตรวจให้วิเคราะห์", "warn", [])
+        return EMPTY
     by = _index(results)
     notes: list[Finding] = []
 
@@ -296,12 +314,160 @@ def quick_diagnose(results: list[ToolResult]) -> Diagnosis:
     root = root or next((f for check in LATER_CHECKS if (f := check(by))), None)
 
     if root:
-        return Diagnosis(f"❌ {root.what}", "fail", [root, *notes])
+        return _conclude(root, notes, "")
+    return _conclude(None, notes + _side_notes(by), "การเชื่อมต่อปกติ")
 
-    findings = notes + _side_notes(by)
-    warns = [f for f in findings if f.severity == "warn"]
-    if warns:
-        more = f" (และอีก {len(warns) - 1} ข้อ)" if len(warns) > 1 else ""
-        return Diagnosis(f"⚠️ {warns[0].what}{more}", "warn", findings)
-    extra = f" — มีข้อสังเกต {len(findings)} ข้อ" if findings else ""
-    return Diagnosis(f"✅ การเชื่อมต่อปกติ{extra}", "pass", findings)
+
+# ======================================================================
+# กิ่ง "ช้า / ปิงสูง / กระตุก" (plan 2.5) — ผลจาก nta perf (+ bandwidth/bufferbloat ถ้ามี)
+# ======================================================================
+SEGMENT_HINTS = {  # ช่วง → (where, advice)
+    "A": ("ช่วง A: Wi-Fi/LAN (เครื่อง ↔ router)", ""),  # advice ขึ้นกับสัญญาณ Wi-Fi
+    "B": (
+        "ช่วง B: ISP หรือเครือข่ายของหอ/ที่ทำงาน",
+        (
+            "วัดซ้ำหลายช่วงเวลา (กลางวัน vs หัวค่ำ) · ถ้าเป็นเน็ตบ้านเรา แจ้ง ISP พร้อมผลนี้ "
+            "· ถ้าเป็นหอ/ที่ทำงาน แจ้งผู้ดูแล"
+        ),
+    ),
+    "C": (
+        "ช่วง C: ระยะทาง/เส้นทางไปยัง server",
+        (
+            "เลือก server/region ที่ใกล้กว่า (เช่น SG) · ใช้ traceroute ดูว่าเส้นทางอ้อมไหม "
+            "· ช่วง A/B ปกติ = เน็ตเราไม่ใช่ต้นเหตุ"
+        ),
+    ),
+}
+WEAK_WIFI_ADVICE = "ขยับใกล้ router · ใช้ย่าน 5 GHz · หรือเสียบสาย LAN"
+STRONG_WIFI_ADVICE = (
+    "สัญญาณแรงแต่ยังแย่ = ช่อง Wi-Fi แออัด (บ้านข้างๆ ใช้ช่องเดียวกัน) "
+    "หรือมีเครื่องอื่นในบ้านแย่งเน็ต (network_usage เห็นแค่เครื่องนี้) · ลองเสียบสาย LAN เทียบ"
+)
+
+
+def _weak_wifi(by: dict[str, ToolResult]) -> bool:
+    wifi = by.get("wifi_info")
+    return bool(wifi and wifi.status in ("warn", "fail"))
+
+
+def _check_segment(by: dict[str, ToolResult]) -> Finding | None:
+    """[1] ตอนเน็ตว่าง ช่วงไหนเริ่มแย่ → ต้นเหตุอยู่ช่วงนั้น"""
+    seg = by.get("segment_latency")
+    name = seg.data.get("problem_segment") if seg else None
+    if not name:
+        return None
+    s = next(x for x in seg.data["segments"] if x["segment"] == name)
+    where, advice = SEGMENT_HINTS[name]
+    what = f"ช่วง {name} แย่: {', '.join(s['problems'])}"
+    evidence = ["segment_latency"]
+    if name == "A":
+        if _weak_wifi(by):
+            what += f" — สัญญาณ Wi-Fi {by['wifi_info'].summary}"
+            advice = WEAK_WIFI_ADVICE
+        else:
+            advice = STRONG_WIFI_ADVICE
+        evidence.append("wifi_info")
+    severity = "fail" if seg.status == "fail" else "warn"
+    return Finding(severity, where, what, advice, evidence)
+
+
+def _check_bufferbloat(by: dict[str, ToolResult]) -> Finding | None:
+    """[2] ตอนว่างปกติ แต่ตอนเน็ตเต็มปิงพุ่ง"""
+    bb = by.get("bufferbloat_test")
+    letter = bb.data.get("grade") if bb else None
+    if letter not in ("C", "D", "F"):
+        return None
+    added = bb.data.get(f"{bb.data.get('worst_direction')}_added_ms")
+    jump = f"เพิ่ม +{added:g} ms" if added is not None else "พุ่งจนจับมือไม่ได้ (คิวล้น)"
+    return Finding(
+        "warn",
+        "bufferbloat (คิวใน router ตอนเน็ตเต็ม)",
+        f"ตอนว่างปิงปกติ แต่ตอนเน็ตเต็มปิง{jump} (เกรด {letter})",
+        "เปิด SQM หรือ QoS ใน router ของตัวเอง · เลี่ยงโหลดไฟล์ใหญ่ระหว่างเล่นเกม/call "
+        "· ถ้าเป็นเครือข่ายหอ แจ้งผู้ดูแล",
+        ["bufferbloat_test"],
+    )
+
+
+def _check_bandwidth(by: dict[str, ToolResult]) -> Finding | None:
+    """[3] ปิงปกติทั้งหมด แต่โหลดช้า"""
+    bw = by.get("bandwidth_test")
+    down = bw.data.get("down_mbps") if bw else None
+    if down is None:
+        return None
+    up = bw.data.get("up_mbps")
+    if down >= T.slow_down_mbps and (up is None or up >= T.slow_up_mbps):
+        return None
+    up_text = f"{up:g} Mbps" if up is not None else "วัดไม่ได้"
+    return Finding(
+        "warn",
+        "ความเร็ว (bandwidth) ของแพ็กเกจ/ISP",
+        f"ปิงปกติทุกช่วง แต่ความเร็วต่ำ: ↓ {down:g} Mbps ↑ {up_text}",
+        "เทียบกับความเร็วแพ็กเกจที่สมัคร · ถ้าใช้ Wi-Fi ลองวัดผ่านสาย LAN "
+        "· เช็กว่ามีเครื่องอื่นในบ้านโหลดอยู่ไหม",
+        ["bandwidth_test"],
+    )
+
+
+SLOW_CHECKS = (_check_segment, _check_bufferbloat, _check_bandwidth)
+
+
+def _perf_notes(by: dict[str, ToolResult], root: Finding | None) -> list[Finding]:
+    notes = []
+    usage, dns, nat = by.get("network_usage"), by.get("dns_benchmark"), by.get("stun_nat_check")
+    if usage and usage.status == "warn":
+        notes.append(Finding(
+            "warn", "เครื่องนี้",
+            f"ตอนวัด เครื่องนี้ใช้เน็ตอยู่ ↓ {usage.data.get('down_mbps', 0):g} Mbps — ผลอาจเพี้ยน",
+            "ปิดการโหลด/สตรีมแล้วรัน nta perf ใหม่", ["network_usage"],
+        ))
+    if _weak_wifi(by) and not (root and "wifi_info" in root.evidence):
+        where, lead, advice = SIDE_NOTES["wifi_info"]
+        notes.append(Finding("warn", where, f"{lead}: {by['wifi_info'].summary}", advice,
+                             ["wifi_info"]))
+    if dns and dns.status in ("warn", "fail"):
+        notes.append(Finding(
+            "warn", "DNS", f"DNS: {dns.summary}",
+            "DNS มีผลแค่ตอนเปิดเว็บใหม่ ไม่ทำให้ปิงเกมลดลง", ["dns_benchmark"],
+        ))
+    if nat and nat.data.get("udp_ok") is False:
+        notes.append(Finding(
+            "warn", "UDP / NAT", "UDP ถูกบล็อก — เกมออนไลน์และ voice chat จะมีปัญหา",
+            "ถ้าเป็นเครือข่ายหอ/ที่ทำงาน แจ้งผู้ดูแลพร้อมผลนี้", ["stun_nat_check"],
+        ))
+    elif nat and nat.data.get("nat_type") == "symmetric":
+        notes.append(Finding(
+            "warn", "UDP / NAT", "NAT แบบ symmetric — เกมจับคู่ช้า voice อาจต้องผ่าน relay",
+            "ถ้าเป็น router ของเรา ลองเปิด UPnP · ถ้าเป็นหอ แจ้งผู้ดูแล", ["stun_nat_check"],
+        ))
+    if not root and "bufferbloat_test" not in by:
+        notes.append(Finding(
+            "info", "ตอนมีโหลด", "ยังไม่ได้วัดว่าปิงพุ่งตอนเน็ตเต็มไหม",
+            "ถ้าช้าเฉพาะตอนมีคนโหลด/ดู YouTube ลอง nta tool bufferbloat_test "
+            "(⚠️ ใช้ data ~300 MB ต้องยืนยัน)",
+            [],
+        ))
+    notes += [
+        Finding("info", r.tool, f"ตรวจขั้นนี้ไม่ได้: {r.summary}", "ผลส่วนนี้ไม่นับในการวินิจฉัย",
+                [r.tool])
+        for r in by.values() if r.status == "error"
+    ]
+    return notes
+
+
+def _ok_headline(by: dict[str, ToolResult]) -> str:
+    seg = by.get("segment_latency")
+    worst = seg.data.get("worst_segment") if seg else None
+    if not worst:
+        return "ไม่พบปัญหาความเร็ว"
+    s = next(x for x in seg.data["segments"] if x["segment"] == worst)
+    return f"ปิงทุกช่วงปกติ — เวลาส่วนใหญ่อยู่ที่ช่วง {worst} (+{max(0, s['added_ms']):g} ms)"
+
+
+def slow_diagnose(results: list[ToolResult]) -> Diagnosis:
+    """กิ่ง "ช้า" (plan 2.5): ช่วง A/B/C ตอนว่าง → bufferbloat ตอนโหลด → bandwidth"""
+    if not results:
+        return EMPTY
+    by = _index(results)
+    root = next((f for check in SLOW_CHECKS if (f := check(by))), None)
+    return _conclude(root, _perf_notes(by, root), _ok_headline(by))

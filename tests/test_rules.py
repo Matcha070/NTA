@@ -4,7 +4,7 @@
 """
 
 from nta.models import ToolResult
-from nta.rules.engine import quick_diagnose
+from nta.rules.engine import quick_diagnose, slow_diagnose
 
 ROUTER = "192.168.1.1"
 
@@ -203,3 +203,143 @@ def test_unstable_internet_ping_suggests_perf():
     r = quick_diagnose(check_results(ping_internet=ping("1.1.1.1", "warn", "jitter 85 ms")))
     assert r.status == "warn"
     assert "nta perf" in r.findings[0].advice
+
+
+# ======================================================================
+# slow_diagnose — กิ่ง "ช้า / ปิงสูง / กระตุก" (แบ่งช่วงวัด, plan 2.5)
+# ======================================================================
+def segments(problem=None, problems=("jitter สูง",), status=None):
+    rows = [
+        {"segment": name, "label": f"ช่วง {name}", "endpoint": "x", "median_ms": added,
+         "jitter_ms": 1, "loss_pct": 0, "added_ms": added,
+         "problems": list(problems) if name == problem else []}
+        for name, added in (("A", 3), ("B", 12), ("C", 25))
+    ]
+    return res("segment_latency", status or ("warn" if problem else "pass"),
+               segments=rows, problem_segment=problem, worst_segment="C")
+
+
+def perf_results(**override):
+    """ผลของ nta perf ที่ปกติทุกอย่าง (+ bandwidth/bufferbloat ถ้า override ใส่มา)"""
+    base = {
+        "wifi": res("wifi_info", summary="-48 dBm ดีมาก"),
+        "usage": res("network_usage", down_mbps=0.1, up_mbps=0.0),
+        "segment": segments(),
+        "dns": res("dns_benchmark", summary="DNS เร็วพอ"),
+        "nat": res("stun_nat_check", udp_ok=True, nat_type="cone"),
+        "bandwidth": None,
+        "bufferbloat": None,
+    }
+    base.update(override)
+    return [r for r in base.values() if r is not None]
+
+
+def test_slow_all_fine_suggests_heavy_tests():
+    r = slow_diagnose(perf_results())
+    assert r.status == "pass"
+    assert r.headline.startswith("✅")
+    assert "ช่วง C" in r.headline  # บอกว่าเวลาส่วนใหญ่อยู่ช่วงไหน
+    assert [f.severity for f in r.findings] == ["info"]
+    assert "bufferbloat_test" in r.findings[0].advice
+
+
+def test_slow_empty_input():
+    assert slow_diagnose([]).status == "warn"
+
+
+def test_segment_a_with_weak_wifi_blames_signal():
+    r = slow_diagnose(perf_results(
+        segment=segments("A"), wifi=res("wifi_info", "warn", summary="-78 dBm อ่อน"),
+    ))
+    assert r.status == "warn"
+    root = r.findings[0]
+    assert "ช่วง A" in root.where
+    assert "-78 dBm" in root.what
+    assert "ใกล้ router" in root.advice
+    assert "wifi_info" in root.evidence
+    assert len(r.findings) == 1  # Wi-Fi อ่อนถูกรวมในต้นเหตุแล้ว ไม่แจ้งซ้ำ
+
+
+def test_segment_a_with_strong_wifi_points_to_crowding():
+    r = slow_diagnose(perf_results(segment=segments("A")))
+    assert "แออัด" in r.findings[0].advice
+    assert "เครื่องอื่น" in r.findings[0].advice
+
+
+def test_segment_b_is_isp_or_dorm():
+    r = slow_diagnose(perf_results(segment=segments("B")))
+    assert "ISP" in r.findings[0].where
+    assert "หลายช่วงเวลา" in r.findings[0].advice
+
+
+def test_segment_c_is_distance():
+    r = slow_diagnose(perf_results(segment=segments("C")))
+    assert "ช่วง C" in r.findings[0].where
+    assert "ใกล้กว่า" in r.findings[0].advice
+
+
+def test_internet_unreachable_in_segment_is_fail():
+    r = slow_diagnose(perf_results(
+        segment=segments("B", problems=("1.1.1.1 ไม่ตอบเลย — ออกเน็ตไม่ได้",), status="fail"),
+    ))
+    assert r.status == "fail"
+    assert r.headline.startswith("❌")
+
+
+def test_bufferbloat_when_idle_is_fine():
+    r = slow_diagnose(perf_results(bufferbloat=res(
+        "bufferbloat_test", "warn", grade="D", worst_direction="down",
+        down_added_ms=150.0, up_added_ms=20.0,
+    )))
+    assert r.status == "warn"
+    assert "bufferbloat" in r.findings[0].where
+    assert "+150 ms" in r.findings[0].what
+    assert "SQM" in r.findings[0].advice
+
+
+def test_low_bandwidth_when_ping_is_fine():
+    r = slow_diagnose(perf_results(
+        bandwidth=res("bandwidth_test", "warn", down_mbps=5.0, up_mbps=1.0),
+        bufferbloat=res("bufferbloat_test", grade="A", worst_direction="down",
+                        down_added_ms=5.0, up_added_ms=3.0),
+    ))
+    assert r.status == "warn"
+    assert "5 Mbps" in r.findings[0].what
+    assert "แพ็กเกจ" in r.findings[0].advice
+
+
+def test_heavy_tests_fine_means_no_suggestion():
+    r = slow_diagnose(perf_results(
+        bandwidth=res("bandwidth_test", down_mbps=200.0, up_mbps=50.0),
+        bufferbloat=res("bufferbloat_test", grade="A", worst_direction="down",
+                        down_added_ms=5.0, up_added_ms=3.0),
+    ))
+    assert r.status == "pass"
+    assert r.findings == []
+
+
+def test_busy_machine_warns_results_may_be_skewed():
+    r = slow_diagnose(perf_results(
+        usage=res("network_usage", "warn", down_mbps=40.0, up_mbps=1.0),
+    ))
+    assert r.status == "warn"
+    assert "เพี้ยน" in r.findings[0].what
+
+
+def test_udp_blocked_asks_admin():
+    r = slow_diagnose(perf_results(nat=res("stun_nat_check", "fail", udp_ok=False)))
+    assert r.status == "warn"
+    assert "UDP" in r.findings[0].what
+    assert "ผู้ดูแล" in r.findings[0].advice
+
+
+def test_symmetric_nat_is_a_note():
+    r = slow_diagnose(perf_results(nat=res("stun_nat_check", "warn", udp_ok=True,
+                                          nat_type="symmetric")))
+    assert any("symmetric" in f.what for f in r.findings)
+
+
+def test_slow_dns_does_not_explain_high_ping():
+    r = slow_diagnose(perf_results(dns=res("dns_benchmark", "warn", summary="ISP DNS ช้า")))
+    assert r.status == "warn"
+    assert "ไม่ทำให้ปิง" in r.findings[0].advice
