@@ -35,3 +35,4 @@ testpaths = ["tests"]
 [tool.ruff]
 line-length = 100
 target-version = "py311"
+extend-exclude = ["*.md"]  # plan.md มีตัวอย่างโค้ดที่เป็นเอกสาร ไม่ใช่โค้ดจริง
