@@ -11,4 +11,12 @@ EXPLAIN: dict[str, dict[str, str]] = {
             "virtual = adapter เสมือน เช่น VPN ไม่ใช่ทางออกเน็ตหลัก"
         ),
     },
+    "get_default_gateway": {
+        "what": "อ่าน routing table (ตารางบอกทาง) หาว่าข้อมูลที่จะออกนอกบ้านถูกส่งไปที่ router IP ไหน",
+        "why": "ถ้าไม่มี gateway เครื่องคุยได้แค่ในวง LAN — และ IP นี้คือเป้าที่ใช้ ping ทดสอบช่วง Wi-Fi",
+        "read": (
+            "ปกติ gateway คือ x.x.x.1 ในวงเดียวกับเรา | มีหลายเส้นทาง = ใช้อันที่ metric ต่ำสุด | "
+            "ออกผ่าน adapter เสมือน = traffic วิ่งผ่าน VPN อาจช้ากว่า | ไม่มี gateway = ออกเน็ตไม่ได้"
+        ),
+    },
 }

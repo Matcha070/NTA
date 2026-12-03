@@ -3,8 +3,10 @@
 from collections.abc import Callable
 
 from nta.models import ToolResult
+from nta.tools.connectivity.gateway import get_default_gateway
 from nta.tools.connectivity.interfaces import get_interfaces
 
 TOOL_REGISTRY: dict[str, Callable[..., ToolResult]] = {
     "get_interfaces": get_interfaces,
+    "get_default_gateway": get_default_gateway,
 }

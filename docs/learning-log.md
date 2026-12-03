@@ -59,3 +59,12 @@
 - **IP + subnet mask** `/24` = 24 bit แรกเป็น "ชื่อซอย"; **DHCP** = router แจก IP; **APIPA** `169.254.x.x` = DHCP ไม่ตอบ
 - 🪤 กับดักที่เจอจากเครื่องจริง: Windows ใส่ `169.254.x.x` ค้างไว้ใน adapter ที่ **down** ด้วย → ต้องดู APIPA เฉพาะ adapter ที่ up ไม่งั้นเตือนผิดตลอด
 - `speed_mbps: 1201` ของ Wi-Fi = **link rate** (ความเร็วคุยระหว่างเครื่องกับ router) ≠ ความเร็วเน็ตจริง
+
+### get_default_gateway
+- **routing table** = ป้ายบอกทาง; **default route `0.0.0.0/0`** = ป้าย "ที่อื่นทั้งหมด" → ชี้ไปที่ **default gateway**
+- **metric** = ค่าเหนื่อย มีหลาย default route → ใช้อันที่ต่ำสุด (เครื่องเรา: Wi-Fi 30 ชนะ Radmin VPN 9257)
+- **longest prefix match** — ป้ายที่เจาะจงกว่าชนะ (`26.0.0.0/8` ชนะ `/0` สำหรับปลายทาง 26.x)
+- **on-link** = ปลายทางอยู่วงเดียวกัน ส่งตรงไม่ต้องผ่าน router
+- parser จับ "รูปแบบแถว" แทนหัวตาราง → ใช้ได้กับ Windows ภาษาไทย
+- `run_command()` = ทางเดียวที่รันคำสั่งระบบ: list เท่านั้น, timeout ≤ 30, decode ด้วย OEM codepage บน Windows
+- 🔒 fixture ต้องปิดบังข้อมูลส่วนตัว (MAC, public IPv6, IP ของ VPN) ก่อน commit
