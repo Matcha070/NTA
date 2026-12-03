@@ -68,6 +68,9 @@ def tool_cmd(
     port: int | None = typer.Option(None, "--port", "-p", help="port ปลายทาง (tcp: 1–65535)"),
     scheme: str | None = typer.Option(None, "--scheme", help="http หรือ https (http_check)"),
     hops: int | None = typer.Option(None, "--hops", help="จำนวน hop สูงสุด (traceroute: 1–30)"),
+    duration: int | None = typer.Option(
+        None, "--duration", "-d", help="วัดกี่วินาที (latency_monitor: 5–60)"
+    ),
 ) -> None:
     """รัน tool ทีละตัวด้วยมือ"""
     func = TOOL_REGISTRY.get(name)
@@ -84,7 +87,8 @@ def tool_cmd(
         console.print(f"[red]{name} ต้องใส่ target[/red] เช่น nta tool {name} 1.1.1.1")
         raise typer.Exit(2)
     kwargs: dict = {"target": target} if accepts_target else {}
-    for opt, value in {"count": count, "port": port, "scheme": scheme, "hops": hops}.items():
+    options = {"count": count, "port": port, "scheme": scheme, "hops": hops, "duration": duration}
+    for opt, value in options.items():
         if value is not None and opt not in params:
             console.print(f"[red]{name} ไม่รับ --{opt}[/red]")
             raise typer.Exit(2)

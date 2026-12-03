@@ -12,6 +12,7 @@ from nta.tools.connectivity.ping import ping_host
 from nta.tools.connectivity.tcp import tcp_port_check
 from nta.tools.connectivity.traceroute import traceroute
 from nta.tools.connectivity.wifi import wifi_info
+from nta.tools.performance.latency import latency_monitor
 
 TOOL_REGISTRY: dict[str, Callable[..., ToolResult]] = {
     "get_interfaces": get_interfaces,
@@ -23,4 +24,6 @@ TOOL_REGISTRY: dict[str, Callable[..., ToolResult]] = {
     "tcp_port_check": tcp_port_check,
     "http_check": http_check,
     "traceroute": traceroute,
+    # performance
+    "latency_monitor": latency_monitor,
 }

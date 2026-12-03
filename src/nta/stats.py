@@ -1,6 +1,10 @@
 """สถิติ latency — ใช้ร่วมกันระหว่าง ping_host และ latency_monitor (Phase 1B)"""
 
+import math
+import statistics
 from itertools import pairwise
+
+SPIKE_MS = 50  # ช้ากว่าค่ากลางตั้งแต่เท่านี้ = spike (Phase 2 ย้ายไป config.py)
 
 
 def latency_stats(rtts: list[float]) -> dict:
@@ -17,3 +21,20 @@ def latency_stats(rtts: list[float]) -> dict:
         "max_ms": max(rtts),
         "jitter_ms": round(sum(diffs) / len(diffs), 1) if diffs else 0,
     }
+
+
+def spread_stats(rtts: list[float]) -> dict:
+    """median (ค่ากลาง — spike ดึงไม่ค่อยได้) และ p95 (95% ของครั้งที่วัดเร็วกว่าค่านี้)"""
+    if not rtts:
+        return {"median_ms": None, "p95_ms": None}
+    ordered = sorted(rtts)
+    rank = math.ceil(0.95 * len(ordered)) - 1  # nearest-rank percentile
+    return {"median_ms": statistics.median(ordered), "p95_ms": ordered[rank]}
+
+
+def find_spikes(rtts: list[float], over_ms: float = SPIKE_MS) -> list[dict]:
+    """ครั้งที่ช้ากว่าค่ากลาง ≥ over_ms — index นับจาก 0 ตามลำดับการตอบ"""
+    if not rtts:
+        return []
+    middle = statistics.median(rtts)
+    return [{"index": i, "ms": ms} for i, ms in enumerate(rtts) if ms - middle >= over_ms]

@@ -3,6 +3,7 @@ import pytest
 from nta.validation import (
     InvalidInput,
     validate_count,
+    validate_duration,
     validate_hops,
     validate_port,
     validate_target,
@@ -83,6 +84,7 @@ def test_non_string_target_rejected(target):
         (validate_count, [1, 4, 10], [0, 11, 100]),
         (validate_hops, [1, 15, 30], [0, 31]),
         (validate_timeout, [1, 30], [0, 31]),
+        (validate_duration, [5, 20, 60], [4, 61]),  # latency_monitor ≤ 60 วิ
     ],
 )
 def test_number_limits(func, good, bad):

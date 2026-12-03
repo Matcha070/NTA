@@ -11,6 +11,8 @@ import re
 PING_COUNT_MAX = 10
 HOPS_MAX = 30
 TIMEOUT_MAX_S = 30
+MONITOR_MIN_S = 5
+MONITOR_MAX_S = 60
 HOSTNAME_MAX_LEN = 253
 
 # 1 ท่อนของ hostname: 1–63 ตัว, a-z 0-9 และ -, ห้ามขึ้นต้น/ลงท้ายด้วย -
@@ -95,3 +97,8 @@ def validate_hops(hops: object) -> int:
 def validate_timeout(seconds: object) -> int:
     """timeout ของ subprocess (วินาที)"""
     return _int_in_range("timeout", seconds, 1, TIMEOUT_MAX_S)
+
+
+def validate_duration(seconds: object) -> int:
+    """ระยะเวลาวัดของ latency_monitor (วินาที)"""
+    return _int_in_range("duration", seconds, MONITOR_MIN_S, MONITOR_MAX_S)
