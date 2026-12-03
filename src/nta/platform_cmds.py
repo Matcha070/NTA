@@ -27,6 +27,20 @@ GATEWAY_CMD: dict[str, list[str]] = {
 }
 
 
+def ping_cmd(os_name: str, ip: str, count: int) -> list[str]:
+    """คำสั่ง ping ของแต่ละ OS — รอคำตอบแต่ละครั้งไม่เกิน 2 วินาที
+
+    ip ต้องผ่าน validation มาแล้ว (ไม่ขึ้นต้นด้วย - จึงไม่ถูกตีความเป็น option)
+    """
+    if os_name == "windows":
+        return ["ping", "-n", str(count), "-w", "2000", ip]
+    if os_name == "macos":
+        if ":" in ip:  # IPv6 บน macOS ใช้ ping6
+            return ["ping6", "-n", "-c", str(count), ip]
+        return ["ping", "-n", "-c", str(count), "-W", "2000", ip]
+    return ["ping", "-n", "-c", str(count), "-W", "2", ip]  # linux: -n = ไม่แปลง IP เป็นชื่อ
+
+
 class CommandError(Exception):
     """รันคำสั่งไม่ได้เลย (ไม่มีคำสั่งนี้ในเครื่อง / เกินเวลา)"""
 

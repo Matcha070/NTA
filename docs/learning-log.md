@@ -68,3 +68,19 @@
 - parser จับ "รูปแบบแถว" แทนหัวตาราง → ใช้ได้กับ Windows ภาษาไทย
 - `run_command()` = ทางเดียวที่รันคำสั่งระบบ: list เท่านั้น, timeout ≤ 30, decode ด้วย OEM codepage บน Windows
 - 🔒 fixture ต้องปิดบังข้อมูลส่วนตัว (MAC, public IPv6, IP ของ VPN) ก่อน commit
+
+### ping_host
+- **ICMP** = ข้อความแจ้งเตือนของ network (ไม่มี port); ping = Echo Request → Echo Reply
+- **TTL เริ่มต้นต่างกันตาม OS**: 64 (Linux/router), 128 (Windows), 255 → github.com ตอบ TTL=111 ≈ 17 hop
+- เดาผิดว่า github บล็อก ping — **การบล็อกขึ้นกับ server ที่เจอ** ต้องวัดจริง ห้ามสมมติ
+- 🪤 Windows: ping IP ที่ไม่มีในวง → `Reply from <เครื่องเรา>: Destination host unreachable` แต่สรุปว่า **Received=2, 0% loss, exit 0**! (เครื่องถาม **ARP** "ใครคือ .250" แล้วไม่มีใครตอบ)
+  → parser นับเองเฉพาะบรรทัดที่มี TTL + ms, ไม่เชื่อสรุปของ OS, ไม่ผูกภาษา (ใช้ได้กับ Windows ไทย)
+- ทำ DNS เองก่อน ping → แยก "ปัญหา DNS" ออกจาก "ไปไม่ถึง" ได้ชัด
+- เทส jitter ด้วยตัวเลขการบ้าน Phase 0: 27, 93, 124, 42 → **59.7 ms** ✅
+
+### วัดซ้ำ (บ่ายวันเดียวกัน, 10 ครั้ง)
+| ปลายทาง | ครั้งแรก (Phase 0) | ครั้งนี้ |
+|---|---|---|
+| router | avg 12 · jitter ~4 | avg 3 · jitter 0 |
+| 1.1.1.1 | avg 56 · jitter ~36 | avg 20 · jitter 2 |
+→ เน็ตเดียวกัน คนละช่วงเวลา ผลต่างกันมาก = เหตุผลที่ต้องมี **monitor หลายช่วงเวลา** (Phase 4) ก่อนสรุปว่าเน็ตแย่

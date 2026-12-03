@@ -38,6 +38,7 @@ def tool_cmd(
     explain: bool = typer.Option(False, "--explain", "-e", help="อธิบายแบบมือใหม่"),
     as_json: bool = typer.Option(False, "--json", help="แสดงผลเป็น JSON ดิบ"),
     raw: bool = typer.Option(False, "--raw", help="แสดง output ดิบของคำสั่ง"),
+    count: int | None = typer.Option(None, "--count", "-c", help="จำนวนครั้ง (ping: 1–10)"),
 ) -> None:
     """รัน tool ทีละตัวด้วยมือ"""
     func = TOOL_REGISTRY.get(name)
@@ -45,17 +46,29 @@ def tool_cmd(
         console.print(f"[red]ไม่มี tool ชื่อ {name!r}[/red] — มี: {', '.join(sorted(TOOL_REGISTRY))}")
         raise typer.Exit(2)
 
-    accepts_target = "target" in inspect.signature(func).parameters
+    params = inspect.signature(func).parameters
+    accepts_target = "target" in params
     if target is not None and not accepts_target:
         console.print(f"[red]{name} ไม่ต้องใส่ target[/red]")
         raise typer.Exit(2)
+    if accepts_target and target is None:
+        console.print(f"[red]{name} ต้องใส่ target[/red] เช่น nta tool {name} 1.1.1.1")
+        raise typer.Exit(2)
+    if count is not None and "count" not in params:
+        console.print(f"[red]{name} ไม่รับ --count[/red]")
+        raise typer.Exit(2)
+    kwargs: dict = {}
+    if accepts_target:
+        kwargs["target"] = target
+    if count is not None:
+        kwargs["count"] = count
 
     info = EXPLAIN.get(name)
     if explain and info:
         console.print(f"🔍 [bold]กำลังทำอะไร:[/bold] {info['what']}")
         console.print(f"🤔 [bold]ทำไม:[/bold] {info['why']}")
 
-    result = func(target=target) if accepts_target else func()
+    result = func(**kwargs)
 
     if as_json:
         console.print_json(result.model_dump_json())
