@@ -12,7 +12,8 @@ from nta import __version__
 from nta.check import DEFAULT_TARGET, run_check, tally
 from nta.confirm import confirm, needs_confirm
 from nta.explain import EXPLAIN
-from nta.report import render_check, render_result
+from nta.perf import DEFAULT_PERF_S, run_perf
+from nta.report import render_check, render_perf, render_result
 from nta.tools import TOOL_REGISTRY
 from nta.validation import InvalidInput, validate_target
 
@@ -56,6 +57,32 @@ def check_cmd(
     counts = tally(steps)
     if counts["fail"] or counts["error"]:
         raise typer.Exit(1)  # ให้ script รู้ว่ามีขั้นที่พัง
+
+
+@app.command("perf")
+def perf_cmd(
+    target: str | None = typer.Argument(None, help="ปลายทาง เช่น server เกม (ไม่ใส่ = วัดแค่ช่วง A/B)"),
+    duration: int = typer.Option(DEFAULT_PERF_S, "--duration", "-d", help="วัดกี่วินาที (5–60)"),
+) -> None:
+    """ช้าเพราะอะไร: Wi-Fi → การใช้เน็ต → แบ่งช่วง A/B/C → DNS → NAT (ไม่ใช้ data เยอะ)"""
+    if target is not None:
+        try:
+            target = validate_target(target)
+        except InvalidInput as e:
+            console.print(f"[red]{e}[/red]")
+            raise typer.Exit(2) from None
+
+    with console.status("กำลังวัด… (~20 วิ)") as status:
+
+        def progress(step) -> None:
+            status.update(f"กำลังวัด… เสร็จแล้ว: {step.label}")
+
+        steps = run_perf(target, duration, on_step=progress)
+
+    render_perf(steps, target, console)
+    counts = tally(steps)
+    if counts["fail"] or counts["error"]:
+        raise typer.Exit(1)
 
 
 @app.command("tool")

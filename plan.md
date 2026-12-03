@@ -409,10 +409,10 @@ EXPLAIN["ping_host"] = {
 
 ### Phase 1B — Performance + NAT tools (ไม่มี AI) (2–3 วัน)
 **Concept ที่สอน:** bandwidth vs latency (2.4), jitter คำนวณยังไง, สัญญาณ Wi-Fi (dBm: -50 ดีมาก, -67 พอเล่นเกม, -75 แย่), 2.4 vs 5 GHz, bufferbloat, TCP vs UDP, NAT/CGNAT และ STUN
-- [ ] `latency_monitor` ก่อน — jitter = ค่าเฉลี่ยของ |latency ครั้งนี้ − ครั้งก่อน|; เทสด้วยตัวเลขสมมติ (ให้ Matcha คำนวณมือเทียบ)
-- [ ] `segment_latency`, `tcp_latency`, `network_usage`, `dns_benchmark`, `bandwidth_test`, `bufferbloat_test` (+ `confirm.py`)
-- [ ] `stun_nat_check` — ดู packet STUN จริงด้วย Wireshark ถ้าสนใจ (ได้เห็น UDP ของจริง); `public_ip_info`
-- [ ] `nta perf` = ตารางช่วง A/B/C + NAT type
+- [x] `latency_monitor` ก่อน — jitter = ค่าเฉลี่ยของ |latency ครั้งนี้ − ครั้งก่อน|; เทสด้วยตัวเลขสมมติ (ให้ Matcha คำนวณมือเทียบ)
+- [x] `segment_latency`, `tcp_latency`, `network_usage`, `dns_benchmark`, `bandwidth_test`, `bufferbloat_test` (+ `confirm.py`)
+- [x] `stun_nat_check` — ดู packet STUN จริงด้วย Wireshark ถ้าสนใจ (ได้เห็น UDP ของจริง); `public_ip_info`
+- [x] `nta perf` = ตารางช่วง A/B/C + NAT type
 - [ ] ให้ Matcha ทดลอง: วัดใกล้ vs ไกล router, วัดตอนเปิด YouTube 4K ไปด้วย, วัดบน Wi-Fi vs hotspot
 **เสร็จเมื่อ:** `nta perf` บอกได้ว่าช่วงไหนแย่ที่สุด และตัวเลขตรงกับที่วัดด้วยมือ
 

@@ -7,6 +7,7 @@ from rich.table import Table
 
 from nta.check import CheckStep, tally
 from nta.models import ToolResult
+from nta.perf import perf_verdict, segment_rows
 
 ICON = {"pass": "✅", "warn": "⚠️", "fail": "❌", "error": "💥", "skipped": "⏭️"}
 
@@ -34,6 +35,27 @@ def render_check(steps: list[CheckStep], target: str, console: Console) -> None:
             f"👉 เริ่มดูจากขั้นแรกที่พัง: [bold]{first_bad.label}[/bold] "
             f"(รายละเอียด: nta tool {first_bad.tool} --explain)"
         )
+
+
+def render_perf(steps: list[CheckStep], target: str | None, console: Console) -> None:
+    """ตาราง nta perf: segment_latency แตกเป็นแถวช่วง A/B/C + บรรทัดสรุป"""
+    table = Table(title=f"nta perf → {target or 'router / 1.1.1.1'}", show_lines=True)
+    table.add_column("ขั้น", no_wrap=True)
+    table.add_column("ผล", justify="center")
+    table.add_column("สรุป")
+    table.add_column("เวลา", justify="right", no_wrap=True)
+    for s in steps:
+        r = s.result
+        if s.tool == "segment_latency" and r and r.data.get("segments"):
+            table.add_row(s.label, ICON[s.status], "[dim]วัดพร้อมกันทุกจุด แยกเป็นช่วง ↓[/dim]",
+                          f"{r.duration_ms} ms")
+            for row in segment_rows(r):
+                table.add_row(f"   {row['label']}", ICON[row["status"]], row["text"], "")
+        elif r:
+            table.add_row(s.label, ICON[s.status], r.summary, f"{r.duration_ms} ms")
+    console.print(table)
+    for line in perf_verdict(steps):
+        console.print(line)
 
 
 def render_result(result: ToolResult, console: Console, show_raw: bool = False) -> None:

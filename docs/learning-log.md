@@ -301,3 +301,21 @@ bufferbloat = ถนนโล่ง แต่พอมีรถบรรทุ�
 - ⚠️ เพราะส่ง IP ออกไปบริการภายนอก (ipinfo.io) — ใช้ https เสมอ
 - ไม่ได้ลองเรียกจริงตอนพัฒนา (การลองก็คือการส่ง IP ออกไปแล้ว) → เทสด้วย server ปลอม แล้วให้ Matcha รันเอง
 - ได้คำตอบที่ไม่ใช่ JSON/IP → น่าจะติด captive portal
+## Phase 1B — nta perf + สรุป Phase 1B
+- **nta check vs nta perf:** check ตอบ "ต่อได้ไหม" (ไล่ล่างขึ้นบน) · perf ตอบ "ช้าเพราะอะไร" (แบ่งช่วงวัด plan 2.5)
+- ลำดับ perf: Wi-Fi → เครื่องกำลังใช้เน็ตไหม → ช่วง A/B/C (แตกเป็นแถว) → DNS → NAT/UDP — ใช้แต่ tool เบา (~20 วิ)
+- tool ⚠️ (bandwidth/bufferbloat/public_ip) ไม่รันเอง แค่แนะนำคำสั่งท้ายตาราง
+- บรรทัดสรุปเชื่อมผลหลายตัว: ช่วง A แย่ + Wi-Fi อ่อน → ชี้ว่า Wi-Fi เป็นต้นเหตุ; เครื่องกำลังโหลด → เตือนว่าผลเพี้ยน
+- **ผลจริง:** A +2 · B +13 · C +1 ms → ทุกช่วงปกติ เวลาส่วนใหญ่อยู่ช่วง ISP; DNS ไม่ต้องเปลี่ยน; cone NAT
+  - ตรงกับที่วัดด้วยมือ (latency_monitor 1.1.1.1 median 15, ping router ~2 ms) ✓
+- **ไขข้อสงสัย public IP เปลี่ยน:** ต่อ Wi-Fi บ้านแน่ๆ แต่ public IP ไม่ใช่ตัวเดิม → ISP บ้านแจก IP แบบ dynamic (เปลี่ยนได้เป็นปกติ)
+
+### สรุป Phase 1B (Performance + NAT)
+- tools ใหม่ 10 ตัว: latency_monitor, segment_latency, tcp_latency, network_usage, dns_benchmark, bandwidth_test ⚠️, bufferbloat_test ⚠️, stun_nat_check, public_ip_info ⚠️ + confirm.py + `nta perf`
+- concept: median/p95/spike, แบ่งช่วงวัด, TCP handshake = RTT, Mbps vs MB/s, DNS/anycast, bandwidth vs latency, slow start, bufferbloat/SQM, UDP vs TCP, NAT cone/symmetric, STUN, ASN, dynamic IP
+- บั๊กที่ผลจริงเปิดเผย: Windows refused ช้า ~2 วิ, upload เกินเพดาน (race ระหว่าง 4 เส้น), Rich กิน [y/N]
+- ยังค้าง: การทดลองของ Matcha (ใกล้/ไกล router, YouTube 4K, Wi-Fi vs hotspot), bufferbloat_test/public_ip_info กับเน็ตจริง
+
+**คำถามทบทวน Phase 1B**
+1. `nta perf` ได้ A +35 ms (jitter 25) แต่ wifi_info บอก -48 dBm ดีมาก และ network_usage บอกเครื่องว่าง — สัญญาณดีแต่ช่วง A แย่ น่าจะเกิดจากอะไรได้บ้าง?
+2. ทำไม bufferbloat_test ถึงต้องวัด latency "ระหว่าง" โหลด ไม่ใช่วัด bandwidth_test ก่อนแล้วค่อย ping ทีหลัง?
