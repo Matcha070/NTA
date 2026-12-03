@@ -140,3 +140,17 @@
 |---|---|
 | `nta tool traceroute 1.1.1.1` | ✅ ถึงใน 11 hop · 18 ms · hop 2 ไม่ตอบ |
 | `nta tool traceroute 192.0.2.10 --hops 6` | ⚠️ ครบ 6 hop แล้วยังไม่ถึง (hop สุดท้ายยังตอบ) · 7.8 วิ |
+### captive_portal_check
+- **Captive portal** = หน้า login ของ Wi-Fi (หอ / ร้านกาแฟ / โรงแรม) — เหมือน รปภ. หน้าหมู่บ้านที่พาทุกคนไปแลกบัตรที่ป้อมก่อน
+- ตรวจด้วย **URL ตรวจเน็ตที่รู้คำตอบล่วงหน้า** (แบบที่ Windows/Android ทำเองตอนต่อ Wi-Fi):
+  Google `generate_204` → **204 ว่าง** · Microsoft `connecttest.txt` → **200 "Microsoft Connect Test"**
+- ผล: **ok** (ตรง) / **redirect** (ถูกพาไปหน้า login) / **modified** (ได้หน้าอื่นมาแทน) / **error** (ติดต่อไม่ได้ ≠ captive portal)
+- ต้องใช้ **HTTP ธรรมดา** — HTTPS ดักแก้ไม่ได้โดยไม่ทำ cert เสีย (เชื่อมกับ http_check ที่ใบ้ว่า cert เสียอาจเพราะ captive portal)
+- **ไม่ตาม redirect** — อยากรู้แค่ "ถูกพาไปไหน" และอ่านเนื้อหาแค่ 4 KB แรก
+- ถามทั้ง 2 ที่ **พร้อมกัน** (thread) → ใช้เวลาเท่าตัวที่ช้าที่สุด ไม่ใช่ผลรวม
+- ถ้าที่หนึ่งปกติแต่อีกที่ถูกแก้ → ไม่ใช่ captive portal แต่อาจเป็น proxy/ตัวกรองเว็บ (warn)
+
+| ทดสอบจริง | ผล |
+|---|---|
+| `nta tool captive_portal_check` (บ้าน) | ✅ ไม่ติด · Google 204 / Microsoft 200 · รวม 335 ms |
+| จำลองด้วย `http://github.com/` | redirect 301 → github.com (ไม่ตามไป) = หน้าตาผลเมื่อเจอ captive portal |
