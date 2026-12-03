@@ -414,3 +414,23 @@ bufferbloat = ถนนโล่ง แต่พอมีรถบรรทุ�
   - เฉลย: ถ้า ISP ล่ม ตารางจะมี ❌ 4 ช่อง (เน็ตนอกบ้าน, DNS, TCP, HTTPS) ผู้ใช้อาจไปแก้ DNS (ตั้ง 1.1.1.1) ซึ่งไม่ช่วยอะไรเลย เพราะ DNS พังเป็น "อาการ" ที่ตามมา พอ ISP กลับมา DNS/TCP/HTTPS ก็หายเอง
   - ส่วนที่ Matcha กังวลถูก: อาจมีปัญหาที่ 2 ซ่อนอยู่ → วิธีใช้คือ **แก้ต้นเหตุแล้วรัน check ใหม่** ทีละรอบ (ตารางแบบไม่ใส่ `--summary` ยังโชว์ทุกขั้นให้ดูได้เสมอ)
   - เปรียบเทียบ: ไฟดับทั้งบ้าน → ไม่ต้องไล่เช็กว่าทีวี ตู้เย็น พัดลมเสียไหม ไปดูเบรกเกอร์ก่อน แล้วค่อยเปิดเครื่องใช้ไฟฟ้าดูว่ามีอะไรเสียจริงอีกไหม
+## Phase 3 — Conversational Agent เริ่ม: settings.py
+- **ตรวจ docs ก่อนใช้ (กฎข้อ 10):**
+  - Ollama v0.40.19 บนเครื่องรองรับ tool calling ผ่าน `/v1/chat/completions` (OpenAI-compatible)
+  - openai SDK 3.63 ยังมี `chat.completions.create(tools=..., temperature=...)`
+  - Ollama ไม่มี `tool_choice` ให้บังคับเรียก tool → guardrails ต้องคุมในโค้ดเอง
+  - **context ค่าเริ่มต้นขึ้นกับ VRAM:** การ์ดจอ < 24 GiB ได้แค่ 4k token ต้องตั้ง `OLLAMA_CONTEXT_LENGTH` ตอน `ollama serve`
+- **concept ฝั่ง AI:**
+  - local LLM: ข้อมูลไม่ออกนอกเครื่อง
+  - quantization Q4_K_M: บีบโมเดล ~16 GB เหลือ 4.9 GB เหมือนย่อรูปเป็น JPEG
+  - tool use: โมเดล "ขอ" ให้รัน tool ส่วนโค้ดเรารันจริง เหมือนหมอสั่งแล็บ
+  - agent loop: คิด → ขอ tool → ได้ผล → คิดต่อ จนตอบเป็นข้อความ = จบ turn
+  - context window: ความจำระยะสั้น ต้องบีบผล tool ให้สั้น
+  - guardrails: กฎในโค้ดกันโมเดลเล็กหลงทาง
+- **settings.py:**
+  - ลำดับความสำคัญ: env จริง > `.env` > ค่าเริ่มต้น (คำสั่งหน้างาน > คู่มือ > ค่าโรงงาน)
+  - ค่าว่าง (`NTA_API_KEY=`) = ใช้ค่าเริ่มต้น
+  - ตรวจ URL ต้องเป็น http/https และมีชื่อ host
+  - context ต้องอยู่ในช่วง 4096–262144
+  - `api_key` ซ่อนจาก repr ด้วย `field(repr=False)` กันหลุดตอน print/debug
+  - `host` ตัด `/v1` ออก ไว้เรียก API ดั้งเดิมของ Ollama (`/api/tags`)
