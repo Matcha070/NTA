@@ -1,0 +1,215 @@
+"""เทส agent/session.py — agent loop + guardrails ด้วย LLM ปลอม (กำหนดคำตอบไว้ล่วงหน้าทีละรอบ)"""
+
+import json
+from types import SimpleNamespace
+
+import httpx
+import openai
+import pytest
+
+from nta.agent.session import MAX_CALLS_PER_TURN, ChatSession
+from nta.models import ToolResult
+from nta.settings import Settings
+from nta.tools import TOOL_REGISTRY
+
+
+# ---------- LLM ปลอม ----------
+class FakeLLM:
+    """แทน openai.OpenAI — ตอบตามลำดับที่กำหนด และจดว่าถูกเรียกด้วยอะไร"""
+
+    def __init__(self, *replies):
+        self.replies = list(replies)
+        self.requests = []
+        self.chat = SimpleNamespace(completions=self)
+
+    def create(self, **kwargs):
+        self.requests.append({**kwargs, "messages": list(kwargs["messages"])})
+        reply = self.replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return SimpleNamespace(choices=[SimpleNamespace(message=reply)])
+
+
+def say(text):
+    return SimpleNamespace(content=text, tool_calls=None)
+
+
+def call(*calls):
+    """call(("ping_host", {"target": "1.1.1.1"}), ...) — arguments เป็น string แบบที่ Ollama ส่งมา"""
+    return SimpleNamespace(content="", tool_calls=[
+        SimpleNamespace(
+            id=f"c{i}",
+            function=SimpleNamespace(
+                name=name, arguments=args if isinstance(args, str) else json.dumps(args)
+            ),
+        )
+        for i, (name, args) in enumerate(calls)
+    ])
+
+
+def tool_names(request):
+    return [t["function"]["name"] for t in request.get("tools") or []]
+
+
+def tool_replies(session):
+    return [m["content"] for m in session.messages if m["role"] == "tool"]
+
+
+@pytest.fixture
+def ran(monkeypatch):
+    """แทน tool จริงด้วยตัวปลอมที่จดการเรียก — ไม่ออกเน็ต"""
+    calls = []
+
+    def fake(name):
+        def run(**kwargs):
+            calls.append((name, kwargs))
+            return ToolResult(tool=name, status="pass", summary=f"{name} ok",
+                              data={"n": 1}, raw="RAW-OUTPUT", duration_ms=1)
+        return run
+
+    for name in TOOL_REGISTRY:
+        monkeypatch.setitem(TOOL_REGISTRY, name, fake(name))
+    return calls
+
+
+def session(*replies, answers=("n",)):
+    answers = list(answers)
+    s = ChatSession(Settings(), client=FakeLLM(*replies), ask_confirm=lambda _: answers.pop(0))
+    return s
+
+
+# ---------- ตอบตรงๆ ----------
+def test_plain_answer_ends_the_turn():
+    s = session(say("สวัสดี ถามเรื่องเน็ตได้เลย"))
+    assert s.ask("หวัดดี") == "สวัสดี ถามเรื่องเน็ตได้เลย"
+    req = s.client.requests[0]
+    assert req["model"] == "qwen3:8b"
+    assert req["temperature"] == 0
+    assert "ping_host" in tool_names(req) and "tcp_port_check" not in tool_names(req)  # core เท่านั้น
+    assert [m["role"] for m in s.messages] == ["system", "user", "assistant"]
+
+
+def test_think_block_is_hidden():
+    s = session(say("<think>user wants hello</think>\n\nสวัสดีครับ"))
+    assert s.ask("hi") == "สวัสดีครับ"
+
+
+# ---------- เรียก tool ----------
+def test_tool_call_runs_and_result_goes_back(ran):
+    seen = []
+    s = session(call(("ping_host", {"target": "1.1.1.1"})), say("ping ปกติ"))
+    s.on_tool = lambda name, args: seen.append(name)
+    assert s.ask("ping 1.1.1.1 หน่อย") == "ping ปกติ"
+    assert ran == [("ping_host", {"target": "1.1.1.1"})]
+    assert seen == ["ping_host"]
+    reply = json.loads(tool_replies(s)[0])
+    assert reply["status"] == "pass" and reply["summary"] == "ping_host ok"
+    assert "RAW-OUTPUT" not in tool_replies(s)[0]  # ไม่ส่ง raw ให้โมเดล
+    assert s.messages[-3]["tool_calls"][0]["function"]["name"] == "ping_host"
+
+
+def test_unexpected_arguments_are_dropped(ran):
+    s = session(call(("ping_host", {"target": "1.1.1.1", "timeout": 999})), say("ok"))
+    s.ask("ping")
+    assert ran == [("ping_host", {"target": "1.1.1.1"})]  # timeout ไม่อยู่ในเมนู → ตัดทิ้ง
+
+
+def test_bad_json_asks_the_model_to_fix(ran):
+    s = session(call(("ping_host", "{target: 1.1.1.1")), say("ขอโทษครับ"))
+    assert s.ask("ping") == "ขอโทษครับ"
+    assert ran == []
+    assert "not valid JSON" in tool_replies(s)[0]
+
+
+def test_unknown_tool_is_refused(ran):
+    s = session(call(("format_disk", {})), say("ทำไม่ได้"))
+    s.ask("ลบดิสก์")
+    assert ran == []
+    assert "unknown tool" in tool_replies(s)[0]
+
+
+def test_tool_from_closed_group_needs_enable_tools(ran):
+    s = session(call(("tcp_port_check", {"target": "github.com", "port": 443})), say("ok"))
+    s.ask("port 443")
+    assert ran == []
+    assert "enable_tools" in tool_replies(s)[0]
+
+
+def test_enable_tools_opens_more_tools_next_round(ran):
+    s = session(call(("enable_tools", {"groups": ["performance"]})),
+                call(("network_usage", {})), say("ใช้เน็ตน้อย"))
+    s.ask("ตอนนี้ใช้เน็ตเยอะไหม")
+    assert "network_usage" not in tool_names(s.client.requests[0])
+    assert "network_usage" in tool_names(s.client.requests[1])
+    assert ran == [("network_usage", {})]
+    assert s.groups == {"core", "performance"}
+
+
+def test_tool_crash_does_not_break_the_chat(monkeypatch):
+    def boom(**kwargs):
+        raise RuntimeError("driver exploded")
+
+    monkeypatch.setitem(TOOL_REGISTRY, "get_interfaces", boom)
+    s = session(call(("get_interfaces", {})), say("tool พัง"))
+    assert s.ask("IP อะไร") == "tool พัง"
+    assert "ERROR" in tool_replies(s)[0] and "driver exploded" in tool_replies(s)[0]
+
+
+# ---------- guardrails ----------
+def test_same_call_third_time_reuses_result(ran):
+    same = ("ping_host", {"target": "1.1.1.1"})
+    s = session(call(same), call(same), call(same), say("พอแล้ว"))
+    s.ask("ping")
+    assert len(ran) == 2
+    assert "Already ran" in tool_replies(s)[2]
+
+
+def test_tool_limit_then_summary_without_tools(ran):
+    many = [call(("ping_host", {"target": f"h{i}.example"})) for i in range(MAX_CALLS_PER_TURN + 3)]
+    s = session(*many[:MAX_CALLS_PER_TURN], say("สรุปจากที่มี"))
+    assert s.ask("วัดทุกอย่าง") == "สรุปจากที่มี"
+    assert len(ran) == MAX_CALLS_PER_TURN == 15
+    last = s.client.requests[-1]
+    assert not last.get("tools")  # รอบสรุป ไม่ให้เรียก tool อีก
+    assert "limit" in last["messages"][-1]["content"]
+
+
+def test_extra_calls_in_one_message_beyond_limit_are_skipped(ran):
+    batch = call(*[("ping_host", {"target": f"h{i}.example"}) for i in range(MAX_CALLS_PER_TURN + 2)])
+    s = session(batch, say("สรุป"))
+    s.ask("วัดรวดเดียว")
+    assert len(ran) == MAX_CALLS_PER_TURN
+    assert len(tool_replies(s)) == MAX_CALLS_PER_TURN + 2  # ทุก call ต้องมีคำตอบ ไม่งั้น API งง
+    assert "limit" in tool_replies(s)[-1]
+
+
+@pytest.mark.parametrize(("answer", "runs"), [("n", 0), ("y", 1)])
+def test_heavy_tool_asks_user_first(ran, answer, runs):
+    s = session(call(("enable_tools", {"groups": ["performance"]})),
+                call(("bandwidth_test", {})), say("เสร็จ"), answers=[answer])
+    s.ask("วัดความเร็ว")
+    assert len([c for c in ran if c[0] == "bandwidth_test"]) == runs
+    if not runs:
+        assert "declined" in tool_replies(s)[-1]
+
+
+# ---------- หลายข้อความ / LLM ล่ม ----------
+def test_history_carries_over_between_messages():
+    s = session(say("ช่วยสลับไปใช้ hotspot แล้วบอกผมนะครับ"), say("โอเค วัดต่อเลย"))
+    s.ask("เทียบ Wi-Fi กับ hotspot")
+    s.ask("สลับแล้ว")
+    second = s.client.requests[1]["messages"]
+    assert any("hotspot" in (m.get("content") or "") for m in second if m["role"] == "assistant")
+
+
+def test_llm_down_gives_fallback_message():
+    err = openai.APIConnectionError(request=httpx.Request("POST", "http://localhost:11434/v1"))
+    s = session(err)
+    text = s.ask("เน็ตช้า")
+    assert "nta check --summary" in text
+
+
+def test_real_client_points_at_ollama():
+    s = ChatSession(Settings())
+    assert str(s.client.base_url).startswith("http://localhost:11434/v1")
+    assert s.client.api_key == "ollama"  # Ollama ไม่ใช้ key จริง แต่ SDK บังคับให้มีค่า
