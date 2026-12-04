@@ -449,3 +449,17 @@ bufferbloat = ถนนโล่ง แต่พอมีรถบรรทุ�
   - `qwen3:4b` → แนะนำให้ pull หรือเลือกจากที่มี
   - port ผิด → แนะนำ `ollama serve`
 - แก้ข้อความ "~5 GB" ที่เขียนตายตัว → "ไฟล์หลาย GB" (qwen3:4b แค่ ~2.5 GB) — ตัวเลขในข้อความต้องจริงทุกกรณี
+### agent/tool_schemas.py — "เมนู" ของ tools ที่ส่งให้โมเดล
+- โมเดลไม่รู้ว่าเรามี tool อะไร → ส่ง schema ไปทุกรอบ (ชื่อ + คำอธิบาย + argument) ในรูปแบบ OpenAI function calling
+- **เมนูบอกลูกค้า แต่ครัวยังตรวจเอง:** ขอบเขตใน schema (count 1–10, hops ≤ 30, port 1–65535, duration 5–60) เป็นแค่คำแนะนำ ตัวที่บังคับจริงคือ validation.py
+  - schema ดึงค่าเหล่านี้จาก validation.py โดยตรง ไม่พิมพ์ตัวเลขซ้ำ
+- **lazy groups:** core (5 tools + enable_tools) → โมเดลสั่ง `enable_tools(["performance"])` เมื่อต้องการ tool กลุ่มอื่น
+  - วัดขนาดเมนู:
+    - core ~440 token
+    - ทุกกลุ่ม ~1,470 token (คิดเป็น ~18% ของ context 8192 ทุกรอบ!)
+- description เป็นภาษาอังกฤษ (โมเดลเล็กทำตามแม่นกว่า) และไม่เปิดให้โมเดลตั้ง timeout
+- **เทสกันเมนูกับครัวไม่ตรงกัน:**
+  - ทุก tool ใน TOOL_REGISTRY อยู่ในกลุ่มเดียวพอดี
+  - argument ใน schema มีจริงในฟังก์ชัน และตัวที่บังคับต้องตรงกัน
+  - tool ⚠️ ต้องบอกว่า "ต้อง confirm"
+- เปลี่ยนลำดับจากแผน: ทำ tool_schemas.py ก่อน session.py เพราะ session ต้องใช้ `schemas_for(groups)`

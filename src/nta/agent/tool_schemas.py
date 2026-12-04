@@ -1,0 +1,108 @@
+"""tool_schemas — "เมนู" ที่ส่งให้โมเดลทุกรอบ: tool ชื่ออะไร ทำอะไร รับ argument อะไร
+
+แนวคิด:
+- รูปแบบ OpenAI function calling: {"type": "function", "function": {name, description, parameters}}
+- ขอบเขต (minimum/maximum/enum) ใน schema = แค่บอกโมเดล — ตัว tool + validation.py ยังตรวจเองเสมอ
+  (เมนูบอกลูกค้าว่าสั่งอะไรได้ แต่ครัวยังตรวจวัตถุดิบเอง)
+- lazy groups: เริ่มที่ core แล้วโมเดลเปิดกลุ่มอื่นด้วย enable_tools — โมเดลเล็กเห็น tool น้อย = สับสนน้อย
+- description เป็นภาษาอังกฤษ (โมเดลเล็กทำตามคำสั่งอังกฤษแม่นกว่า) · ไม่เปิดให้ตั้ง timeout
+"""
+
+from nta.tools.connectivity.dns_check import RECORD_TYPES
+from nta.tools.connectivity.http import SCHEMES
+from nta.validation import HOPS_MAX, MONITOR_MAX_S, MONITOR_MIN_S, PING_COUNT_MAX
+
+# ลำดับในแต่ละกลุ่ม = ลำดับที่ส่งให้โมเดล (core มาก่อนเสมอ)
+GROUPS: dict[str, tuple[str, ...]] = {
+    "core": (
+        "get_interfaces", "get_default_gateway", "wifi_info", "ping_host", "dns_lookup",
+        "enable_tools",
+    ),
+    "connectivity": ("captive_portal_check", "tcp_port_check", "http_check", "traceroute"),
+    "performance": (
+        "latency_monitor", "segment_latency", "tcp_latency", "network_usage", "dns_benchmark",
+        "bandwidth_test", "bufferbloat_test",
+    ),
+    "nat": ("stun_nat_check", "public_ip_info"),
+}
+
+# ---------- ชิ้นส่วน argument ที่ใช้ซ้ำ ----------
+TARGET = {"type": "string", "description": "IPv4/IPv6 address or hostname, e.g. github.com"}
+OPTIONAL_TARGET = {**TARGET, "description": TARGET["description"] + " (optional)"}
+PORT = {"type": "integer", "minimum": 1, "maximum": 65535, "description": "one TCP port"}
+DURATION = {
+    "type": "integer", "minimum": MONITOR_MIN_S, "maximum": MONITOR_MAX_S,
+    "description": "seconds to measure",
+}
+CONFIRM = " Uses a lot of data; NTA asks the user to confirm first."
+
+
+def _tool(name: str, description: str, properties: dict | None = None,
+          required: tuple[str, ...] = ()) -> dict:
+    parameters: dict = {"type": "object", "properties": properties or {}}
+    if required:
+        parameters["required"] = list(required)
+    return {
+        "type": "function",
+        "function": {"name": name, "description": description, "parameters": parameters},
+    }
+
+
+_ALL = [
+    # ---------- core ----------
+    _tool("get_interfaces", "List network adapters, their IP addresses, and detect 169.254.x.x "
+          "(DHCP failed)."),
+    _tool("get_default_gateway", "Find the router (default gateway) IP address."),
+    _tool("wifi_info", "Wi-Fi or cable? SSID, signal (dBm), band 2.4/5/6 GHz, channel, link rate."),
+    _tool("ping_host", "Ping a host: reachable?, latency, packet loss. ICMP may be blocked even "
+          "when the host works.",
+          {"target": TARGET,
+           "count": {"type": "integer", "minimum": 1, "maximum": PING_COUNT_MAX}},
+          ("target",)),
+    _tool("dns_lookup", "Resolve a name with the system DNS and with 1.1.1.1, and compare.",
+          {"target": TARGET, "record": {"type": "string", "enum": list(RECORD_TYPES)}},
+          ("target",)),
+    _tool("enable_tools", "Unlock more tool groups for the next steps: connectivity (TCP, HTTPS, "
+          "traceroute, captive portal), performance (latency, speed), nat (UDP/NAT for games).",
+          {"groups": {"type": "array",
+                      "items": {"type": "string", "enum": [g for g in GROUPS if g != "core"]}}},
+          ("groups",)),
+    # ---------- connectivity ----------
+    _tool("captive_portal_check", "Check whether this network needs a login page "
+          "(hotel/dorm/cafe Wi-Fi)."),
+    _tool("tcp_port_check", "Try one TCP connection to host:port: open, refused or timeout.",
+          {"target": TARGET, "port": PORT}, ("target", "port")),
+    _tool("http_check", "Open a website: TLS certificate, HTTP status, response time, redirects.",
+          {"target": TARGET, "scheme": {"type": "string", "enum": list(SCHEMES)}},
+          ("target",)),
+    _tool("traceroute", "Show each hop on the path to a host and where latency jumps.",
+          {"target": TARGET,
+           "hops": {"type": "integer", "minimum": 1, "maximum": HOPS_MAX}},
+          ("target",)),
+    # ---------- performance ----------
+    _tool("latency_monitor", "Ping once per second for a while: median, p95, jitter, loss, spikes.",
+          {"target": TARGET, "duration": DURATION}, ("target",)),
+    _tool("segment_latency", "Measure router, 1.1.1.1 and the target at the same time to find "
+          "which segment (A Wi-Fi/LAN, B ISP, C distance/server) adds the delay.",
+          {"target": OPTIONAL_TARGET, "duration": DURATION}),
+    _tool("tcp_latency", "Latency by timing TCP handshakes; use when ping (ICMP) is blocked.",
+          {"target": TARGET, "port": PORT,
+           "count": {"type": "integer", "minimum": 1, "maximum": PING_COUNT_MAX}},
+          ("target",)),
+    _tool("network_usage", "How many Mbps this computer is using right now (5 s sample)."),
+    _tool("dns_benchmark", "Time the system DNS vs 1.1.1.1, 8.8.8.8 and 9.9.9.9.",
+          {"target": OPTIONAL_TARGET}),
+    _tool("bandwidth_test", "Download/upload speed test in Mbps." + CONFIRM),
+    _tool("bufferbloat_test", "Latency idle vs while the line is full; grade A-F." + CONFIRM),
+    # ---------- nat ----------
+    _tool("stun_nat_check", "Can UDP get out? NAT type (cone/symmetric) for games and voice chat."),
+    _tool("public_ip_info", "Which ISP/organisation owns this public IP. Sends the IP to an outside "
+          "service; NTA asks the user to confirm first."),
+]
+SCHEMAS: dict[str, dict] = {s["function"]["name"]: s for s in _ALL}
+
+
+def schemas_for(groups: set[str]) -> list[dict]:
+    """schema ของกลุ่มที่เปิดอยู่ — core ก่อนเสมอ แล้วตามลำดับใน GROUPS · ชื่อกลุ่มที่ไม่รู้จัก = ข้าม"""
+    wanted = {"core"} | groups
+    return [SCHEMAS[n] for g, tools in GROUPS.items() if g in wanted for n in tools]
