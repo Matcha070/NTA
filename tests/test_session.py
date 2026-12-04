@@ -25,7 +25,7 @@ class FakeLLM:
     def create(self, **kwargs):
         self.requests.append({**kwargs, "messages": list(kwargs["messages"])})
         reply = self.replies.pop(0)
-        if isinstance(reply, Exception):
+        if isinstance(reply, BaseException):  # รวม KeyboardInterrupt (ไม่ใช่ลูกของ Exception)
             raise reply
         return SimpleNamespace(choices=[SimpleNamespace(message=reply)])
 

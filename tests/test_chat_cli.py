@@ -1,0 +1,123 @@
+"""เทสคำสั่ง nta chat — หน้าร้านของ agent (ใช้ LLM ปลอมจาก test_session)"""
+
+import pytest
+from test_session import FakeLLM, call, say
+from typer.testing import CliRunner
+
+from nta import cli
+from nta.agent.llm_client import Health
+from nta.agent.session import ChatSession
+from nta.cli import app
+from nta.models import ToolResult
+from nta.tools import TOOL_REGISTRY
+
+runner = CliRunner()
+
+
+@pytest.fixture
+def chat(monkeypatch):
+    """Ollama พร้อมเสมอ + ทุก session ใช้ LLM ปลอมที่ตอบตาม replies"""
+    state = {"replies": [], "sessions": [], "checked": []}
+
+    def fake_check(settings, transport=None):
+        state["checked"].append(settings.model)
+        ok = settings.model != "missing:1b"
+        return Health(ok, f"Ollama พร้อม — โมเดล {settings.model}" if ok else "ไม่มีโมเดลนี้")
+
+    def fake_make(settings):
+        s = ChatSession(settings, client=FakeLLM(*state["replies"]),
+                        ask_confirm=lambda prompt: cli.console.input(prompt, markup=False))
+        state["sessions"].append(s)
+        return s
+
+    monkeypatch.setattr(cli, "check_llm", fake_check)
+    monkeypatch.setattr(cli, "make_session", fake_make)
+    return state
+
+
+@pytest.fixture
+def ran(monkeypatch):
+    calls = []
+
+    def fake(name):
+        def run(**kwargs):
+            calls.append(name)
+            return ToolResult(tool=name, status="pass", summary="ok", duration_ms=1)
+        return run
+
+    for name in TOOL_REGISTRY:
+        monkeypatch.setitem(TOOL_REGISTRY, name, fake(name))
+    return calls
+
+
+def test_stops_when_ollama_is_not_ready(monkeypatch):
+    monkeypatch.setattr(cli, "check_llm", lambda s, transport=None: Health(False, "เปิด ollama serve"))
+    out = runner.invoke(app, ["chat"], input="สวัสดี\n")
+    assert out.exit_code == 1
+    assert "ollama serve" in out.output
+    assert "nta check" in out.output
+
+
+def test_bad_settings_exit_2(monkeypatch):
+    monkeypatch.setenv("NTA_BASE_URL", "not-a-url")
+    out = runner.invoke(app, ["chat"])
+    assert out.exit_code == 2
+    assert "NTA_BASE_URL" in out.output
+
+
+def test_chat_shows_tool_calls_live_and_answer(chat, ran):
+    chat["replies"] = [call(("ping_host", {"target": "1.1.1.1"})), say("**ต่อเน็ตได้** ครับ")]
+    out = runner.invoke(app, ["chat"], input="ping หน่อย\n/exit\n")
+    assert out.exit_code == 0
+    assert "Ollama พร้อม" in out.output
+    assert "⚙️ ping_host" in out.output and "1.1.1.1" in out.output
+    assert "ต่อเน็ตได้" in out.output and "**" not in out.output  # แสดงเป็น Markdown
+    assert ran == ["ping_host"]
+
+
+def test_end_of_input_exits_cleanly(chat):
+    out = runner.invoke(app, ["chat"], input="")
+    assert out.exit_code == 0
+
+
+def test_model_option(chat):
+    runner.invoke(app, ["chat", "--model", "llama3.1"], input="/exit\n")
+    assert chat["checked"] == ["llama3.1"]
+    assert chat["sessions"][0].settings.model == "llama3.1"
+
+
+def test_reset_starts_a_fresh_session(chat):
+    out = runner.invoke(app, ["chat"], input="/reset\n/exit\n")
+    assert len(chat["sessions"]) == 2
+    assert "เริ่มใหม่" in out.output
+
+
+def test_switch_model_checks_it_first(chat):
+    out = runner.invoke(app, ["chat"], input="/model missing:1b\n/model llama3.1\n/exit\n")
+    assert "ไม่มีโมเดลนี้" in out.output
+    assert chat["checked"] == ["qwen3:8b", "missing:1b", "llama3.1"]
+    assert chat["sessions"][0].settings.model == "llama3.1"  # ความจำเดิมยังอยู่ แค่เปลี่ยนโมเดล
+
+
+def test_unknown_command_points_to_help(chat):
+    out = runner.invoke(app, ["chat"], input="/fly\n/help\n/exit\n")
+    assert "/help" in out.output
+    assert "/reset" in out.output and "/model" in out.output
+
+
+def test_heavy_tool_asks_in_the_chat(chat, ran):
+    chat["replies"] = [call(("enable_tools", {"groups": ["performance"]})),
+                       call(("bandwidth_test", {})), say("ไม่ได้วัดความเร็ว")]
+    out = runner.invoke(app, ["chat"], input="วัดความเร็ว\nn\n/exit\n")
+    assert "[y/N]" in out.output
+    assert "bandwidth_test" not in ran
+
+
+def test_ctrl_c_cancels_only_that_question(chat):
+    chat["replies"] = [KeyboardInterrupt(), say("ตอบคำถามใหม่")]
+    out = runner.invoke(app, ["chat"], input="คำถามแรก\nคำถามใหม่\n/exit\n")
+    assert out.exit_code == 0
+    assert "ยกเลิก" in out.output
+    assert "ตอบคำถามใหม่" in out.output
+    roles = [m["role"] for m in chat["sessions"][0].messages]
+    assert roles == ["system", "user", "assistant"]  # คำถามที่ยกเลิกถูกตัดออกจากความจำ

@@ -1,20 +1,26 @@
 """จุดเข้าใช้งานแบบ command line: `nta ...`
 
-มีแล้ว: check (ชุดตรวจพื้นฐาน), tool (รันทีละตัว) — perf / chat / compare / monitor มาใน Phase ถัดไป
+มีแล้ว: check, perf (+ --summary), tool (รันทีละตัว), chat (AI) — compare / monitor มาใน Phase 4
 """
 
 import inspect
+from dataclasses import replace
 
 import typer
 from rich.console import Console
+from rich.markdown import Markdown
+from rich.markup import escape
 
 from nta import __version__
+from nta.agent.llm_client import FALLBACK, check_llm
+from nta.agent.session import ChatSession
 from nta.check import DEFAULT_TARGET, run_check, tally
 from nta.confirm import confirm, needs_confirm
 from nta.explain import EXPLAIN
 from nta.perf import DEFAULT_PERF_S, run_perf
 from nta.report import render_check, render_diagnosis, render_perf, render_result
 from nta.rules.engine import Diagnosis, quick_diagnose, slow_diagnose
+from nta.settings import Settings, SettingsError, load_settings
 from nta.tools import TOOL_REGISTRY
 from nta.validation import InvalidInput, validate_target
 
@@ -166,6 +172,101 @@ def tool_cmd(
         render_result(result, console, show_raw=raw)
     if explain and info:
         console.print(f"📊 [bold]อ่านผลยังไง:[/bold] {info['read']}")
+
+
+# ---------- nta chat: หน้าร้านของ agent ----------
+CHAT_HELP = (
+    "คำสั่ง: /help ดูคำสั่ง · /reset เริ่มบทสนทนาใหม่ · /model <ชื่อ> เปลี่ยนโมเดล · /exit ออก\n"
+    "Ctrl+C ระหว่าง AI คิด = ยกเลิกคำถามนั้น"
+)
+
+
+def make_session(settings: Settings) -> ChatSession:
+    """สร้าง ChatSession จริง — tool ⚠️ ถามผ่านช่องแชท (เทสแทนที่ด้วย LLM ปลอม)"""
+    return ChatSession(settings, ask_confirm=lambda prompt: console.input(prompt, markup=False))
+
+
+def _show_tool(name: str, args: dict) -> None:
+    shown = ", ".join(f"{k}={v}" for k, v in args.items())
+    console.print(f"  [dim]⚙️ {name}({escape(shown)})[/dim]")
+
+
+def _new_session(settings: Settings) -> ChatSession:
+    session = make_session(settings)
+    session.on_tool = _show_tool
+    return session
+
+
+def _chat_command(text: str, session: ChatSession) -> ChatSession | None:
+    """คำสั่ง /... → session ที่ใช้ต่อ (None = ออก)"""
+    command, _, arg = text.partition(" ")
+    if command in ("/exit", "/quit"):
+        return None
+    if command == "/help":
+        console.print(CHAT_HELP, markup=False)
+    elif command == "/reset":
+        console.print("🧹 เริ่มใหม่ — ล้างความจำของบทสนทนาแล้ว")
+        return _new_session(session.settings)
+    elif command == "/model" and arg.strip():
+        wanted = replace(session.settings, model=arg.strip())
+        health = check_llm(wanted)
+        if health.ok:
+            session.settings = wanted  # ความจำเดิมยังอยู่ แค่เปลี่ยนคนตอบ
+            console.print(f"✅ {escape(health.message)}")
+        else:
+            console.print(f"[red]❌ {escape(health.message)}[/red]")
+    else:
+        console.print(f"ไม่รู้จักคำสั่ง {escape(text)} — พิมพ์ /help")
+    return session
+
+
+@app.command("chat")
+def chat_cmd(
+    model: str | None = typer.Option(None, "--model", "-m", help="ชื่อโมเดล (แทน NTA_MODEL)"),
+) -> None:
+    """คุยกับ NTA เป็นภาษาไทย — AI บนเครื่อง (Ollama) เลือกเรียก tools เอง"""
+    try:
+        settings = load_settings()
+    except SettingsError as e:
+        console.print(f"[red]{escape(str(e))}[/red]")
+        raise typer.Exit(2) from None
+    if model:
+        settings = replace(settings, model=model)
+
+    health = check_llm(settings)
+    if not health.ok:  # ด่านตรวจก่อนเปิดร้าน
+        console.print(f"[red]❌ {escape(health.message)}[/red]")
+        if "nta check" not in health.message:
+            console.print(FALLBACK)
+        raise typer.Exit(1)
+    console.print(f"✅ {escape(health.message)}")
+    console.print(CHAT_HELP, markup=False, style="dim")
+
+    session = _new_session(settings)
+    while True:
+        try:
+            text = console.input("\n[bold cyan]คุณ ›[/bold cyan] ").strip()
+        except (EOFError, KeyboardInterrupt):
+            break
+        if not text:
+            continue
+        if text.startswith("/"):
+            session = _chat_command(text, session)
+            if session is None:
+                break
+            continue
+
+        before = len(session.messages)
+        console.print("[dim]🤔 กำลังคิด… (โมเดลบนเครื่องอาจใช้เวลาหลายสิบวินาที)[/dim]")
+        try:
+            answer = session.ask(text)
+        except KeyboardInterrupt:
+            del session.messages[before:]  # ตัดคำถามที่ค้างครึ่งทาง ไม่งั้นรอบหน้า API งง
+            console.print("[yellow]ยกเลิกคำถามนี้แล้ว[/yellow]")
+            continue
+        console.print("[bold green]NTA ›[/bold green]")
+        console.print(Markdown(answer))
+    console.print("👋 แล้วพบกันใหม่")
 
 
 if __name__ == "__main__":
