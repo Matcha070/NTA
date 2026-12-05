@@ -426,11 +426,11 @@ EXPLAIN["ping_host"] = {
 
 ### Phase 3 — Conversational Agent (`nta chat`) (3 วัน) ⭐
 **Concept ที่สอน (ฝั่ง AI):** tool use, multi-turn conversation, agent "จบ turn" เมื่อตอบเป็นข้อความ (ตอบ/ถามกลับ) แล้วรอผู้ใช้, plan → act → re-plan, lazy tool loading, context window และการบีบ context, local LLM/quantization, ทำไมโมเดลเล็กต้องมี guardrails
-- [ ] `agent/llm_client.py`: เช็ค `GET {host}/api/tags` ว่า Ollama เปิดและมีโมเดล — ไม่มี → บอกวิธีแก้ (`ollama serve` / `ollama pull qwen3:8b`) แล้วเสนอ `nta check` แทน
-- [ ] `agent/session.py`: `ChatSession.ask(text) -> str` (โครงด้านล่าง)
-- [ ] `nta chat`: ช่องแชท Rich, แสดง ⚙️ ทุก tool call แบบ live, 📋 แผน, การ์ด Report; คำสั่งพิเศษ `/explain on|off`, `/model <name>`, `/reset`, `/save` (บันทึกบทสนทนา + report เป็น Markdown)
-- [ ] รองรับงานข้ามข้อความ: agent ขอให้ผู้ใช้ทำอะไร (เช่น สลับ Wi-Fi) แล้วจบ turn — ข้อความถัดไปของผู้ใช้ทำงานต่อได้ด้วยประวัติแชท
-- [ ] **Guardrails สำหรับโมเดลเล็ก:**
+- [x] `agent/llm_client.py`: เช็ค `GET {host}/api/tags` ว่า Ollama เปิดและมีโมเดล — ไม่มี → บอกวิธีแก้ (`ollama serve` / `ollama pull qwen3:8b`) แล้วเสนอ `nta check` แทน
+- [x] `agent/session.py`: `ChatSession.ask(text) -> str` (โครงด้านล่าง)
+- [x] `nta chat`: ช่องแชท Rich, แสดง ⚙️ ทุก tool call แบบ live, 📋 แผน, การ์ด Report; คำสั่งพิเศษ `/explain on|off`, `/model <name>`, `/reset`, `/save` (บันทึกบทสนทนา + report เป็น Markdown)
+- [x] รองรับงานข้ามข้อความ: agent ขอให้ผู้ใช้ทำอะไร (เช่น สลับ Wi-Fi) แล้วจบ turn — ข้อความถัดไปของผู้ใช้ทำงานต่อได้ด้วยประวัติแชท
+- [x] **Guardrails สำหรับโมเดลเล็ก:**
   1. **Lazy tool groups** — เริ่มด้วย `core` (~9 tools); agent เรียก `enable_tools` เพื่อเปิดเพิ่ม
   2. **กัน loop** — tool เดิม + argument เดิมครั้งที่ 3 ใน turn เดียว → ตอบว่า "ใช้ผลเดิม"
   3. **JSON พัง** — parse/pydantic ไม่ผ่าน → ส่ง error ให้แก้ (≤ 2 ครั้งต่อ call)
@@ -438,7 +438,7 @@ EXPLAIN["ping_host"] = {
   5. **บีบ context** — ส่งให้โมเดลแค่ `status + summary + data` (ไม่ส่ง `raw`); เมื่อประวัติยาวเกิน ~70% ของ context ให้แทนผล tool เก่าด้วยบรรทัดสรุป และใส่ "สรุปผลการวัดในแชทนี้" จาก store แทน; ตั้ง context length ของ Ollama ให้พอ (≥ 8192) — ตรวจวิธีล่าสุดจาก docs ของ Ollama (env `OLLAMA_CONTEXT_LENGTH` หรือ Modelfile)
   6. **ตัวเลขต้องมาจาก tool** — system prompt ห้ามเดาตัวเลข; การเทียบให้ใช้ `compare_snapshots` (Python คำนวณ) ไม่ให้โมเดลคิดเลขเอง
   7. `temperature=0`, ตัด `<think>...</think>` ออกก่อนแสดง (แสดงเมื่อ `--debug`)
-- [ ] เทส session ด้วย fake client + บทสนทนาใน `tests/dialogs/` (รวมเคส JSON พัง, วน loop, ถามกลับ, งานข้ามข้อความ)
+- [x] เทส session ด้วย fake client + บทสนทนาใน `tests/dialogs/` (รวมเคส JSON พัง, วน loop, ถามกลับ, งานข้ามข้อความ) (ทำจริง: 6 บทใน `tests/dialogs/*.yaml` + ตัวเล่นบท `test_dialogs.py`)
 
 **โครง ChatSession (OpenAI-compatible → ใช้กับ Ollama ตรงๆ):**
 ```python

@@ -625,3 +625,33 @@ bufferbloat = ถนนโล่ง แต่พอมีรถบรรทุ�
 - 6 บท: ping ตรงๆ · JSON พัง · วน loop · ถามกลับ · งานข้ามข้อความ (Wi-Fi vs hotspot) · ผู้ใช้ปฏิเสธ tool ⚠️
 - YAML ระวัง: `no`/`yes`/`on`/`off` กลายเป็น true/false (ไม่ใช่ข้อความ) → pydantic `list[str]` จับให้ · `y`/`n` ใน PyYAML ยังเป็นข้อความ
 - เพิ่ม `pyyaml` ใน dev dependencies (Matcha เลือก YAML ตาม plan แทน TOML)
+### ollama ps — context ที่ใช้จริง (ตรวจก่อนปิด Phase 3)
+- `ollama ps` คอลัมน์ CONTEXT = ขนาด context ของโมเดลที่โหลดอยู่จริง → qwen3:8b ได้ **4096** (ยังไม่ได้ตั้ง `OLLAMA_CONTEXT_LENGTH`)
+- แต่ NTA ตั้ง `NTA_CONTEXT_LENGTH=8192` → ตัวบีบ context เริ่มที่ ~5,734 token ช้าเกินไป
+- ประมาณขนาดเริ่มต้น: system prompt + เมนู core ~3,100 token · เปิดครบทุกกลุ่ม ~5,200 token (ประมาณแบบเผื่อ ค่าจริงต่ำกว่า)
+  - เหมือนจองโต๊ะ 8 ที่ แต่ร้านจัดให้ 4 ที่ — แขกมาเกินก็ต้องลุก (Ollama ตัดข้อความเก่าทิ้งเองแบบเงียบๆ)
+- ทางแก้: ตั้งฝั่ง server (`OLLAMA_CONTEXT_LENGTH=8192`) แล้วเปิด Ollama ใหม่ — Matcha ทำเอง เพราะเป็นการตั้งค่าเครื่อง
+
+## Phase 3 — สรุป
+- **ไฟล์ใหม่:**
+  - `settings.py` · `agent/llm_client.py` (health check) · `agent/tool_schemas.py` (เมนู + lazy groups)
+  - `agent/session.py` (agent loop + guardrails) · `agent/fact_check.py` · `agent/lang_check.py`
+  - `report.py` (แผน/การ์ด) · `export.py` (`/save` + บังข้อมูล) · `nta chat` ใน `cli.py`
+  - `tests/test_dialogs.py` + `tests/dialogs/*.yaml`
+- **concept:**
+  - tool calling: โมเดลไม่ได้รัน tool เอง แค่ "สั่ง" แล้วโค้ดเรารันให้ ผลส่งกลับเป็นข้อความ
+  - agent จบ turn เมื่อตอบเป็นข้อความ (ตอบหรือถามกลับ) · งานข้ามข้อความใช้ประวัติแชท
+  - guardrails โมเดลเล็ก: lazy groups · กัน loop · JSON พัง · ≤ 15 calls · บีบ context · ตรวจตัวเลข · ตรวจภาษา
+  - structured output (pydantic) + ส่ง error กลับให้แก้ · plan → act → re-plan
+  - eval = ถามเดิมซ้ำหลายรอบแล้วนับ — แก้ prompt ต้องวัดก่อน/หลังเสมอ
+  - redaction ก่อนแชร์ · dialog test (บทละคร) ทดสอบ "เวที" ไม่ใช่ความฉลาดของโมเดล
+- เทสรวม 625 ข้อ
+- **ยังค้าง:**
+  - ตั้ง `OLLAMA_CONTEXT_LENGTH=8192` ฝั่ง Ollama (Matcha) — หรือเพิ่มคำเตือนใน `nta chat` เมื่อ context จริงน้อยกว่าที่ตั้ง
+  - ลองจริงตอนถอดสาย/ปิด Wi-Fi (Matcha ต้องทำเอง)
+  - "สรุปผลการวัดในแชทนี้" จาก store + `compare_snapshots` → Phase 4 · `lookup_concept` → Phase 5
+  - โมเดลบางครั้งข้าม report_plan · แปล jitter เป็นไทย · กรอบการ์ดเบี้ยวกับภาษาไทย (Rich)
+
+**คำถามทบทวน Phase 3**
+1. ถ้า Ollama มี context 4096 แต่ system prompt + เมนู tools กินไปแล้ว ~3,000 token แล้วผู้ใช้คุยยาวๆ จะเกิดอะไรกับคำตอบของ agent — และทำไมการ "ไม่ส่ง raw ให้โมเดล" ถึงช่วยเรื่องนี้?
+2. ทำไม NTA ต้องตรวจตัวเลขในคำตอบด้วยโค้ด (fact_check) ทั้งที่ system prompt ก็สั่งโมเดลแล้วว่า "ห้ามเดาตัวเลข"?
