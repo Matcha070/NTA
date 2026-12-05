@@ -1,0 +1,15 @@
+# กฎข้อ 7 แบบดู argument: run_test_suite ปกติไม่ถาม แต่ include_bandwidth=true (~300 MB) ต้องถาม
+# ตอบ n = ไม่รัน · ครั้งที่สองไม่มี bandwidth → ไม่ถามซ้ำ (confirm ใช้แค่ 1 คำตอบ)
+name: ชุดวัดพร้อม speed test ผู้ใช้ไม่อนุญาต แล้ววัดแบบเบาแทน
+confirm: [n]
+turns:
+  - user: วัดเน็ตหอแบบครบชุดรวมความเร็วด้วย
+    model:
+      - call: {enable_tools: {groups: [history]}}
+      - call: {run_test_suite: {label: หอ, include_bandwidth: true}}
+      - call: {run_test_suite: {label: หอ}}
+      - say: ไม่ได้วัดความเร็วตามที่ไม่อนุญาตครับ แต่วัดชุดมาตรฐานแบบใช้ data น้อยให้แล้ว
+    expect:
+      ran: [run_test_suite]
+      tool_replies_have: ["declined"]
+      transcript: [user, tool, tool, nta]   # ครั้งแรกข้าม (skipped) ครั้งที่สองรันจริง

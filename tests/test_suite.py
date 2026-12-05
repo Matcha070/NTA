@@ -73,13 +73,14 @@ def test_bandwidth_only_when_asked(calls, store):
     assert [name for name, _ in calls][-1] == "bandwidth_test"
 
 
-def test_summary_is_short_and_points_to_compare(calls, store):
+def test_summary_is_short_and_data_has_each_tool_summary(calls, store):
     result = run_test_suite("หอ", store=store)
     assert "หอ" in result.summary and f"#{result.data['snapshot_id']}" in result.summary
     assert "✅ 4" in result.summary and "⚠️ 1" in result.summary
-    assert "nta compare" in result.summary
-    assert result.data["tools"] == [{"tool": n, "status": "warn" if n == "dns_benchmark" else "pass"}
-                                    for n in BASE]
+    assert "nta " not in result.summary  # agent เรียก tool เอง ไม่สั่งผู้ใช้รันคำสั่ง
+    assert result.data["tools"] == [
+        {"tool": n, "status": "warn" if n == "dns_benchmark" else "pass", "summary": f"{n} ok"}
+        for n in BASE]
 
 
 def test_progress_callback(calls, store):
@@ -94,3 +95,10 @@ def test_bad_input_runs_nothing_and_saves_nothing(calls, store, kwargs):
     assert result.status == "error"
     assert calls == []
     assert store.list_snapshots() == []
+
+
+@pytest.mark.parametrize("value", ["true", "false", 1])
+def test_include_bandwidth_must_be_a_real_bool(calls, store, value):
+    """โมเดลส่ง "false" เป็นข้อความ → ห้ามตีความเป็น "ใช่" แล้ววัดหนักเงียบๆ"""
+    assert run_test_suite("หอ", include_bandwidth=value, store=store).status == "error"
+    assert calls == []

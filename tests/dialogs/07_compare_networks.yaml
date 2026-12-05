@@ -1,0 +1,35 @@
+# เทียบ 2 เครือข่ายตาม playbook: วัดชุดมาตรฐาน → ให้ผู้ใช้สลับเอง (จบ turn) → วัดอีกที่ → compare_snapshots
+# ตัวเลขในคำตอบคัดลอกจากผล compare (Python คำนวณ) ไม่ใช่โมเดลลบเลขเอง
+name: เทียบเน็ตหอกับ hotspot ด้วยชุดวัดมาตรฐาน
+tools:
+  run_test_suite:
+    status: pass
+    summary: "บันทึกผลวัด 'หอ' (#1) — 7 tools: ✅ 7"
+    data: {snapshot_id: 1, label: หอ}
+turns:
+  - user: เน็ตหอกับ hotspot มือถือ อันไหนเล่นเกม example-game.test ดีกว่า
+    model:
+      - call: {enable_tools: {groups: [history]}}
+      - call: {run_test_suite: {label: หอ, target: example-game.test}}
+      - say: วัดเน็ตหอเสร็จแล้วครับ ช่วยสลับไปต่อ hotspot แล้วพิมพ์ "พร้อม" นั่งที่เดิมด้วยนะครับ จะได้เทียบแฟร์ๆ
+    expect:
+      ran: [run_test_suite]
+      answer_has: ["hotspot", "ที่เดิม"]
+  - user: พร้อม
+    tools:
+      run_test_suite:
+        status: pass
+        summary: "บันทึกผลวัด 'hotspot' (#2) — 7 tools: ✅ 7"
+        data: {snapshot_id: 2, label: hotspot}
+      compare_snapshots:
+        status: pass
+        summary: "ถึงปลายทาง (C): hotspot ดีกว่า (31.6 vs 48.3 ms · ต่าง 16.7 ms)"
+        data: {warnings: []}
+    model:
+      - call: {run_test_suite: {label: hotspot, target: example-game.test}}
+      - call: {compare_snapshots: {label_a: หอ, label_b: hotspot}}
+      - say: hotspot ดีกว่าสำหรับเกมนี้ครับ ถึงปลายทาง 31.6 ms ส่วนเน็ตหอ 48.3 ms ต่างกัน 16.7 ms
+    expect:
+      ran: [run_test_suite, compare_snapshots]
+      answer_has: ["16.7 ms"]
+      unverified: []                     # 16.7 มาจากผล compare ไม่ใช่โมเดลลบเอง

@@ -19,11 +19,10 @@ from datetime import UTC, datetime
 from nta.models import ToolResult
 from nta.store import MonitorSample, Store
 from nta.tools.performance.latency import DEFAULT_DURATION_S, latency_monitor
-from nta.validation import InvalidInput, validate_duration, validate_target
+from nta.validation import InvalidInput, validate_duration, validate_label, validate_target
 
 EVERY_MIN_S = 5 * 60
 HOURS_MAX = 24
-LABEL_MAX = 40
 PING_BYTES = 150  # ping 1 ครั้ง ไป+กลับ บนสาย ≈ 2 × 74 byte (payload 32 + header)
 
 _EVERY = re.compile(r"(\d+)\s*([smh])")
@@ -47,14 +46,6 @@ def validate_hours(hours: object) -> float:
     if not 0 < hours <= HOURS_MAX:
         raise InvalidInput(f"--hours ต้องมากกว่า 0 และไม่เกิน {HOURS_MAX} (ได้ {hours})")
     return hours
-
-
-def validate_label(label: object) -> str:
-    """ชื่อที่ผู้ใช้ตั้งเอง เช่น "หอ" — เก็บผ่านช่อง ? อยู่แล้ว แต่จำกัดให้อ่านง่ายในตาราง/กราฟ"""
-    text = label.strip() if isinstance(label, str) else ""
-    if not text or len(text) > LABEL_MAX or not text.isprintable():
-        raise InvalidInput(f"--label ต้องเป็นข้อความ 1–{LABEL_MAX} ตัว บรรทัดเดียว (ได้ {label!r})")
-    return text
 
 
 @dataclass(frozen=True)

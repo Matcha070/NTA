@@ -52,3 +52,21 @@ def test_light_tool_is_allowed_without_asking():
     asked = []
     assert confirm("ping_host", {}, ask=asked.append) is True
     assert asked == []
+
+
+# ---------- ถามเฉพาะบาง argument: run_test_suite + include_bandwidth ----------
+def test_suite_is_light_without_bandwidth():
+    assert not needs_confirm("run_test_suite", {"label": "หอ"})
+    assert not needs_confirm("run_test_suite", {"label": "หอ", "include_bandwidth": False})
+
+
+@pytest.mark.parametrize("value", [True, "true", "false", 1])  # ค่าแปลกๆ = ถามไว้ก่อน (ฝั่งปลอดภัย)
+def test_suite_with_bandwidth_asks(value):
+    assert needs_confirm("run_test_suite", {"label": "หอ", "include_bandwidth": value})
+
+
+def test_suite_bandwidth_message_explains_cost():
+    asked = []
+    assert confirm("run_test_suite", {"label": "หอ", "include_bandwidth": True},
+                   ask=lambda p: asked.append(p) or "n") is False
+    assert "MB" in asked[0] and "run_test_suite" in asked[0]

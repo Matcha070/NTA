@@ -537,7 +537,7 @@ Rules:
 ### Phase 4 — Measurement Memory: Snapshot, Compare, Monitor (2–3 วัน)
 **Concept ที่สอน:** การวัดที่ทำซ้ำได้ (same suite, same target), ทำไมต้องวัดหลายรอบ/หลายช่วงเวลา, เครือข่ายที่ใช้ร่วมกัน (2.6), ค่าเฉลี่ย vs ค่า p95 (ทำไมเกมสนใจค่า "แย่สุด" มากกว่าค่าเฉลี่ย)
 - [x] `store.py`: ตาราง `snapshots`, `tool_results`, `monitor_samples` (SQLite) + เทส
-- [ ] tools กลุ่ม `history`: `run_test_suite`, `list_snapshots`, `compare_snapshots` (ตาราง + "จุดต่างที่สำคัญ" + เตือนเทียบไม่แฟร์), `start_monitor`, `get_monitor_results` (ทำแล้ว: ตัว run_test_suite ใน `tools/history/suite.py` + `compare.py` · ยังไม่ลงทะเบียนให้ agent เรียก)
+- [ ] tools กลุ่ม `history`: `run_test_suite`, `list_snapshots`, `compare_snapshots` (ตาราง + "จุดต่างที่สำคัญ" + เตือนเทียบไม่แฟร์), `start_monitor`, `get_monitor_results` (ทำแล้ว: run_test_suite, list_snapshots, compare_snapshots ลงทะเบียนกลุ่ม `history` ให้ agent แล้ว + dialog 07/08 · ยังเหลือ start_monitor, get_monitor_results)
 - [ ] `nta monitor --label หอ --target <game-server> --every 10m --hours 8` (ทำงานเบื้องหลัง, ปลอดภัยตามกฎข้อ 3) และ `nta compare <label1> <label2>` ใช้ได้โดยไม่ต้องมี AI (ทำแล้ว: `nta monitor` แบบรันหน้าจอ + `monitor.py` · `nta compare` + `compare.py` · `nta suite` = run_test_suite แบบไม่ใช้ AI)
 - [ ] แสดงผล monitor เป็นกราฟใน terminal (latency/jitter รายชั่วโมง) — เช่น `plotext` หรือ sparkline ของ Rich
 - [ ] **Demo หลัก:** บทสนทนา "เน็ตหอ vs hotspot" แบบ Section 1 ทำได้จริงตั้งแต่ต้นจนจบ

@@ -67,6 +67,10 @@ TCP port → HTTP/TLS. Stop at the first broken layer: that is the root cause.
 - Slow / high ping / lag: measure segment by segment (segment_latency): A Wi-Fi/LAN, B ISP, \
 C distance/server. Check wifi_info and network_usage early.
 - Games: check UDP/NAT with stun_nat_check when matchmaking or voice chat is a problem.
+- Comparing networks (e.g. dorm Wi-Fi vs phone hotspot): ask for the target if unknown, \
+run_test_suite with a label on the current network, ask the user to switch and end your turn, \
+then run_test_suite with another label and the same target, then compare_snapshots. Remind the \
+user to test from the same spot and close in time. Use list_snapshots to reuse saved results.
 
 Rules:
 - When the user asks for one specific check (e.g. "ping 1.1.1.1"), run only the tool that \
@@ -77,7 +81,7 @@ Do not reply only about the last or failed tool.
 (after wifi_info you already know Wi-Fi vs cable, signal and band). If a core tool can answer a \
 question, call it instead of asking the user.
 - Every number you state must come from a tool result. Copy numbers exactly with their units; \
-do not calculate new numbers yourself. Never invent numbers.
+do not calculate new numbers yourself (use compare_snapshots to compare). Never invent numbers.
 - Thai wording: keep latency, jitter, packet loss, ping, DNS in English. A packet is แพ็กเก็ต, \
 never แพ็กเกจ. Write only Thai and English — never Chinese or any other language.
 - Tool names are for you, not the user: call tools yourself instead of telling the user to run \
@@ -311,7 +315,7 @@ class ChatSession:
         if seen[key] >= REPEAT_LIMIT:
             return self._reply(tc.id, "Already ran this with the same arguments. "
                                       "Use the earlier result.")
-        if needs_confirm(name) and not confirm(name, args, ask=self.ask_confirm):
+        if needs_confirm(name, args) and not confirm(name, args, ask=self.ask_confirm):
             self._record_tool(name, args, "skipped", "ผู้ใช้ไม่อนุญาตให้วัด")
             return self._reply(tc.id, "User declined this test. Continue without it.")
 

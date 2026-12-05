@@ -712,3 +712,10 @@ bufferbloat = ถนนโล่ง แต่พอมีรถบรรทุ�
 - ผลเต็มอยู่ใน store → tool คืนแค่สรุปสั้น (#id, ✅/⚠️/❌ กี่ตัว) — ประหยัด context ของ agent
 - mutation check: ลบ duration ที่ล็อกไว้ → เทสพัง
 - เทส end-to-end: `nta suite -l หอ` → `nta suite -l hotspot` → `nta compare หอ hotspot` ทำงานต่อกันได้ (tool ปลอม)
+### ลงทะเบียน history tools ให้ agent (2026-12-06)
+- **concept:** ครัวทำเมนูได้แล้ว แต่ต้องใส่ใน "เมนูที่ส่งให้ลูกค้า" (tool schemas) โมเดลถึงสั่งได้ → กลุ่มใหม่ `history` (lazy: ต้อง enable_tools ก่อน)
+- 3 tools: `run_test_suite` (วัด+บันทึก) · `list_snapshots` (เคยวัดอะไรไว้) · `compare_snapshots` (Python เทียบ คืนประโยคพร้อมตัวเลขให้โมเดลคัดลอก)
+- **confirm ตาม argument:** run_test_suite เบา แต่ `include_bandwidth=true` ~300 MB ต้องถาม · ค่าแปลก (`"true"`, `"false"`, `1`) = ถามไว้ก่อน และตัว tool ปฏิเสธค่าที่ไม่ใช่ bool จริงอีกชั้น (mutation: ถามเฉพาะ `is True` → เทสพัง 3 ตัว)
+- **circular import:** monitor → tools → history → monitor วนกัน — รันทั้งชุดไม่เจอเพราะลำดับ import บังเอิญถูก แต่รัน dialog แยกแล้วพัง · แก้โดยย้าย `validate_label` ไป `validation.py` (ไฟล์ที่ไม่ import อะไรของ NTA) · ตรวจโดยรันทุกไฟล์เทสแยกกัน
+- dialog 07: วัดหอ → ขอให้สลับ (จบ turn) → วัด hotspot → compare · ตัวเลข 16.7 ms มาจาก tool → fact_check ผ่าน
+- dialog 08: ไม่อนุญาต bandwidth → ข้าม แล้ววัดแบบเบาแทน (ไม่ถามซ้ำ)

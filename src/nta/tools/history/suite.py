@@ -5,25 +5,33 @@
   → ตัวเลขต่างกัน = เครือข่ายต่างกัน ไม่ใช่วิธีวัดต่างกัน (repeatable measurement)
 - ชุด: wifi_info → gateway → segment_latency → dns_benchmark → stun_nat_check
   (+ target: tcp_latency, traceroute · + include_bandwidth: bandwidth_test ⚠️ ผู้เรียกต้องถาม y/N ก่อน)
-- ผลเต็มเก็บใน store → คืนแค่สรุปสั้น (ประหยัด context ของ agent) แล้วชี้ไป nta compare
+- ผลเต็มเก็บใน store → คืนแค่สรุปสั้น + summary รายตัว (ประหยัด context ของ agent)
+- include_bandwidth ต้องเป็น bool จริง — confirm.py ถามตาม argument นี้ (กฎข้อ 7)
 - network = ssid / gateway / wifi หรือไม่ — ใช้เตือน "Wi-Fi เดียวกันแต่สัญญาณต่าง" (อยู่ใน data/ ไม่ commit)
 """
 
+import ipaddress
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 
-from nta.check import _is_ip
+import nta.tools  # อ่าน TOOL_REGISTRY ตอนเรียก (import ตรงๆ = circular import)
 from nta.models import Snapshot, ToolResult
-from nta.monitor import validate_label
 from nta.store import Store
-from nta.tools import TOOL_REGISTRY
-from nta.validation import InvalidInput, validate_target
+from nta.validation import InvalidInput, validate_label, validate_target
 
 TOOL = "run_test_suite"
 SEGMENT_S = 10  # ล็อกไว้ — ห้ามปรับตามใจแต่ละครั้ง ไม่งั้นเทียบกันไม่ได้
 ORDER = {"pass": 0, "skipped": 0, "warn": 1, "fail": 2, "error": 2}
 ICONS = (("pass", "✅"), ("warn", "⚠️"), ("fail", "❌"), ("error", "❌"))
+
+
+def _is_ip(text: str) -> bool:
+    try:
+        ipaddress.ip_address(text.split("%")[0])
+    except ValueError:
+        return False
+    return True
 
 
 def _plan(target: str | None, include_bandwidth: bool) -> list[tuple[str, dict]]:
@@ -71,13 +79,15 @@ def run_test_suite(
     try:
         label = validate_label(label)
         target = validate_target(target) if target is not None else None
+        if not isinstance(include_bandwidth, bool):  # "false" (ข้อความ) ห้ามกลายเป็น "ใช่"
+            raise InvalidInput(f"include_bandwidth ต้องเป็น true/false (ได้ {include_bandwidth!r})")
     except InvalidInput as e:
         return ToolResult(tool=TOOL, target=target if isinstance(target, str) else None,
                           status="error", summary=f"{e} (ยังไม่ได้วัด)",
                           duration_ms=int((time.perf_counter() - t0) * 1000))
 
     taken_at = datetime.now(UTC)
-    tools = TOOL_REGISTRY  # อ่านตอนเรียก (เทสแทน tool ด้วยตัวปลอมได้)
+    tools = nta.tools.TOOL_REGISTRY  # อ่านตอนเรียก (เทสแทน tool ด้วยตัวปลอมได้)
     results: list[ToolResult] = []
     for name, kwargs in _plan(target, include_bandwidth):
         result = tools[name](**kwargs)
@@ -99,9 +109,9 @@ def run_test_suite(
         tool=TOOL,
         target=target,
         status=status,
-        summary=(f"บันทึกผลวัด '{label}' (#{sid}) — {len(results)} tools: {_counts(results)} "
-                 f"· เทียบกับที่อื่นด้วย nta compare {label} <label อื่น>"),
+        summary=f"บันทึกผลวัด '{label}' (#{sid}) — {len(results)} tools: {_counts(results)}",
         data={"snapshot_id": sid, "label": label,
-              "tools": [{"tool": r.tool, "status": r.status} for r in results]},
+              "tools": [{"tool": r.tool, "status": r.status, "summary": r.summary}
+                        for r in results]},
         duration_ms=int((time.perf_counter() - t0) * 1000),
     )

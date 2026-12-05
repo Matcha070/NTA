@@ -270,3 +270,10 @@ def test_suite_then_compare_end_to_end(suite_env):
     assert result.exit_code == 0, result.output
     assert "สัญญาณ Wi-Fi: หอ ดีกว่า (80 vs 40 %" in result.output
     assert "Wi-Fi เดียวกันแต่สัญญาณต่างกัน 40%" in result.output  # fake ใช้ SSID เดียวกัน
+
+
+def test_tool_command_refuses_tools_that_need_more_than_a_target():
+    """nta tool run_test_suite x → ต้องบอกให้ใช้ nta suite ไม่ใช่ล่มด้วย TypeError"""
+    result = runner.invoke(app, ["tool", "run_test_suite", "example-game.test"])
+    assert result.exit_code == 2
+    assert "label" in result.output and "nta suite" in result.output

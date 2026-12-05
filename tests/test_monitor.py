@@ -5,9 +5,9 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from nta.models import ToolResult
-from nta.monitor import make_plan, parse_every, run_monitor, validate_hours, validate_label
+from nta.monitor import make_plan, parse_every, run_monitor, validate_hours
 from nta.store import Store
-from nta.validation import InvalidInput
+from nta.validation import InvalidInput, validate_label
 
 T0 = datetime(2026, 12, 6, 13, 0, tzinfo=UTC)
 

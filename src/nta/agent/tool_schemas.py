@@ -11,7 +11,8 @@
 from nta.models import PLAN_STEPS_MAX, PLAN_STEPS_MIN
 from nta.tools.connectivity.dns_check import RECORD_TYPES
 from nta.tools.connectivity.http import SCHEMES
-from nta.validation import HOPS_MAX, MONITOR_MAX_S, MONITOR_MIN_S, PING_COUNT_MAX
+from nta.tools.history.snapshots import LIST_MAX
+from nta.validation import HOPS_MAX, LABEL_MAX, MONITOR_MAX_S, MONITOR_MIN_S, PING_COUNT_MAX
 
 # ลำดับในแต่ละกลุ่ม = ลำดับที่ส่งให้โมเดล (core มาก่อนเสมอ)
 GROUPS: dict[str, tuple[str, ...]] = {
@@ -25,6 +26,7 @@ GROUPS: dict[str, tuple[str, ...]] = {
         "bandwidth_test", "bufferbloat_test",
     ),
     "nat": ("stun_nat_check", "public_ip_info"),
+    "history": ("run_test_suite", "list_snapshots", "compare_snapshots"),
 }
 
 # ---------- ชิ้นส่วน argument ที่ใช้ซ้ำ ----------
@@ -36,6 +38,8 @@ DURATION = {
     "description": "seconds to measure",
 }
 CONFIRM = " Uses a lot of data; NTA asks the user to confirm first."
+LABEL = {"type": "string", "maxLength": LABEL_MAX,
+         "description": "short name for this network, e.g. dorm, hotspot"}
 
 
 def _tool(name: str, description: str, properties: dict | None = None,
@@ -66,7 +70,8 @@ _ALL = [
            "record": {"type": "string", "enum": list(RECORD_TYPES)}},
           ("target",)),
     _tool("enable_tools", "Unlock more tool groups for the next steps: connectivity (TCP, HTTPS, "
-          "traceroute, captive portal), performance (latency, speed), nat (UDP/NAT for games).",
+          "traceroute, captive portal), performance (latency, speed), nat (UDP/NAT for games), "
+          "history (save, list and compare measurements).",
           {"groups": {"type": "array",
                       "items": {"type": "string", "enum": [g for g in GROUPS if g != "core"]}}},
           ("groups",)),
@@ -123,6 +128,19 @@ _ALL = [
     _tool("stun_nat_check", "Can UDP get out? NAT type (cone/symmetric) for games and voice chat."),
     _tool("public_ip_info", "Which ISP/organisation owns this public IP. Sends the IP to an outside "
           "service; NTA asks the user to confirm first."),
+    # ---------- history ----------
+    _tool("run_test_suite", "Run the standard measurement set on the current network (~40 s) and "
+          "save it under a label such as dorm or hotspot, for compare_snapshots later.",
+          {"label": LABEL, "target": OPTIONAL_TARGET,
+           "include_bandwidth": {"type": "boolean",
+                                 "description": "also run a speed test (~300 MB); NTA asks the "
+                                                "user to confirm first"}},
+          ("label",)),
+    _tool("list_snapshots", "List saved measurements (label, time, target), newest first.",
+          {"limit": {"type": "integer", "minimum": 1, "maximum": LIST_MAX}}),
+    _tool("compare_snapshots", "Compare the latest saved measurements of two labels: numbers, "
+          "which is better, and warnings when the comparison is unfair. Quote its numbers.",
+          {"label_a": LABEL, "label_b": LABEL}, ("label_a", "label_b")),
 ]
 SCHEMAS: dict[str, dict] = {s["function"]["name"]: s for s in _ALL}
 

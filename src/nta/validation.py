@@ -14,6 +14,7 @@ TIMEOUT_MAX_S = 30
 MONITOR_MIN_S = 5
 MONITOR_MAX_S = 60
 HOSTNAME_MAX_LEN = 253
+LABEL_MAX = 40  # ชื่อเครือข่ายที่ผู้ใช้ตั้งเอง เช่น "หอ"
 
 # 1 ท่อนของ hostname: 1–63 ตัว, a-z 0-9 และ -, ห้ามขึ้นต้น/ลงท้ายด้วย -
 _LABEL = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?")
@@ -68,6 +69,14 @@ def validate_target(target: object) -> str:
         # เช่น "999.1.1.1" — หน้าตาเหมือน IP แต่ผิด ห้ามหลุดไปเป็น hostname
         raise InvalidInput(f"ดูเหมือน IP แต่ไม่ถูกต้อง: {_show(t)}")
     return t
+
+
+def validate_label(label: object) -> str:
+    """ชื่อที่ผู้ใช้ตั้งเอง เช่น "หอ" — เก็บผ่านช่อง ? อยู่แล้ว แต่จำกัดให้อ่านง่ายในตาราง/กราฟ"""
+    text = label.strip() if isinstance(label, str) else ""
+    if not text or len(text) > LABEL_MAX or not text.isprintable():
+        raise InvalidInput(f"label ต้องเป็นข้อความ 1–{LABEL_MAX} ตัว บรรทัดเดียว (ได้ {_show(label)})")
+    return text
 
 
 def _int_in_range(name: str, value: object, low: int, high: int) -> int:

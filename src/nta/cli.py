@@ -22,7 +22,7 @@ from nta.confirm import YES, confirm, needs_confirm
 from nta.explain import EXPLAIN
 from nta.export import save_chat
 from nta.models import ToolResult
-from nta.monitor import make_plan, run_monitor, validate_label
+from nta.monitor import make_plan, run_monitor
 from nta.perf import DEFAULT_PERF_S, run_perf
 from nta.report import (
     ICON,
@@ -39,7 +39,7 @@ from nta.store import MonitorSample, Store
 from nta.tools import TOOL_REGISTRY
 from nta.tools.history.suite import run_test_suite
 from nta.tools.performance.latency import DEFAULT_DURATION_S
-from nta.validation import InvalidInput, validate_target
+from nta.validation import InvalidInput, validate_label, validate_target
 
 app = typer.Typer(
     help="NTA — ผู้ช่วยแก้ปัญหา network ที่รันบนเครื่องเราเอง (local LLM ผ่าน Ollama)",
@@ -168,6 +168,12 @@ def tool_cmd(
             raise typer.Exit(2)
         if value is not None:
             kwargs[opt] = value
+    missing = [p for p, v in params.items()  # เช่น label ของ run_test_suite — รับทาง nta tool ไม่ได้
+               if v.default is inspect.Parameter.empty and p not in kwargs]
+    if missing:
+        console.print(f"[red]{name} ต้องใส่ {', '.join(missing)}[/red] — "
+                      "ใช้คำสั่งเฉพาะแทน: nta suite / nta compare")
+        raise typer.Exit(2)
 
     info = EXPLAIN.get(name)
     if explain and info:
@@ -177,7 +183,7 @@ def tool_cmd(
     def ask(prompt: str) -> str:
         return console.input(prompt, markup=False)  # ไม่งั้น Rich กิน [y/N] เป็น markup
 
-    if needs_confirm(name) and not yes and not confirm(name, kwargs, ask=ask):
+    if needs_confirm(name, kwargs) and not yes and not confirm(name, kwargs, ask=ask):
         console.print(f"[yellow]ไม่ได้รัน {name}[/yellow] (ไม่ได้ยืนยัน) — ใส่ --yes ถ้าตั้งใจรัน")
         raise typer.Exit(1)
 
@@ -290,6 +296,8 @@ def suite_cmd(
     console.print(result.summary, markup=False, style="bold")
     if result.status == "error":
         raise typer.Exit(2)
+    console.print(f"เทียบกับที่อื่น: วัดอีกที่ด้วย nta suite -l <ชื่อ> แล้ว nta compare {label} <ชื่อ>",
+                  markup=False)
 
 
 # ---------- nta compare: เทียบ snapshot ล่าสุดของ 2 label (ไม่ใช้ AI) ----------

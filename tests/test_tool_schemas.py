@@ -100,3 +100,12 @@ def test_show_report_matches_the_report_model():
 def test_enable_tools_lists_the_other_groups():
     groups = SCHEMAS["enable_tools"]["function"]["parameters"]["properties"]["groups"]
     assert set(groups["items"]["enum"]) == set(GROUPS) - {"core"}
+
+
+def test_history_group_and_bandwidth_switch():
+    assert set(GROUPS["history"]) == {"run_test_suite", "list_snapshots", "compare_snapshots"}
+    props = SCHEMAS["run_test_suite"]["function"]["parameters"]["properties"]
+    assert props["include_bandwidth"]["type"] == "boolean"
+    assert "confirm" in props["include_bandwidth"]["description"].lower()
+    for name in GROUPS["history"]:  # ห้ามโมเดลส่ง store / on_step เข้ามาเอง
+        assert {"store", "on_step"}.isdisjoint(SCHEMAS[name]["function"]["parameters"]["properties"])

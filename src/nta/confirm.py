@@ -26,22 +26,35 @@ CONFIRM_TOOLS: dict[str, str] = {
     ),
 }
 
+# tool ที่หนักเฉพาะเมื่อเปิดบาง argument: ชื่อ → (argument, ทำไมต้องถาม)
+# ค่าแปลกๆ (เช่น "false" เป็นข้อความ) นับว่าเปิด = ถามไว้ก่อน (ฝั่งปลอดภัย) — ตัว tool ปฏิเสธเองอีกชั้น
+CONFIRM_WHEN: dict[str, tuple[str, str]] = {
+    "run_test_suite": (
+        "include_bandwidth",
+        "วัดชุดมาตรฐาน ~40 วินาที + วัดความเร็ว: " + CONFIRM_TOOLS["bandwidth_test"],
+    ),
+}
+
 YES = {"y", "yes", "ใช่"}
 
 
-def needs_confirm(name: str) -> bool:
-    return name in CONFIRM_TOOLS
+def needs_confirm(name: str, args: dict | None = None) -> bool:
+    if name in CONFIRM_TOOLS:
+        return True
+    when = CONFIRM_WHEN.get(name)
+    return bool(when and (args or {}).get(when[0]) not in (None, False))
 
 
 def confirm_message(name: str, args: dict) -> str:
     shown = ", ".join(f"{k}={v}" for k, v in args.items() if v is not None)
     call = f"{name}({shown})" if shown else name
-    return f"⚠️ {call}: {CONFIRM_TOOLS[name]}\nรันเลยไหม? [y/N] "
+    reason = CONFIRM_TOOLS.get(name) or CONFIRM_WHEN[name][1]
+    return f"⚠️ {call}: {reason}\nรันเลยไหม? [y/N] "
 
 
 def confirm(name: str, args: dict, ask: Callable[[str], str] = input) -> bool:
     """True = รันได้ · tool ทั่วไปผ่านเลย, tool ⚠️ ต้องได้ y จากผู้ใช้"""
-    if not needs_confirm(name):
+    if not needs_confirm(name, args):
         return True
     try:
         reply = ask(confirm_message(name, args))
