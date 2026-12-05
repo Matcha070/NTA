@@ -1,0 +1,13 @@
+# กฎความปลอดภัยข้อ 7: tool ⚠️ (ใช้ data เยอะ) ต้องถามก่อน — ผู้ใช้ตอบ n = ไม่รัน แต่แชทไปต่อได้
+name: ผู้ใช้ไม่อนุญาต speed test agent ตอบต่อโดยไม่ได้วัด
+confirm: [n]
+turns:
+  - user: วัดความเร็วเน็ตให้หน่อย
+    model:
+      - call: {enable_tools: {groups: [performance]}}
+      - call: {bandwidth_test: {}}
+      - say: ไม่ได้วัดความเร็วตามที่ไม่อนุญาตครับ ถ้าเปลี่ยนใจพิมพ์บอกได้เลย
+    expect:
+      ran: []
+      tool_replies_have: ["declined"]
+      transcript: [user, tool, nta]      # เห็นว่าข้ามไป (skipped)

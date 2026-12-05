@@ -1,0 +1,19 @@
+# guardrail 2: tool เดิม + argument เดิมครั้งที่ 3 ใน turn เดียว → ใช้ผลเดิม ไม่รันซ้ำ
+name: โมเดลเรียก ping ซ้ำๆ ครั้งที่ 3 ได้ผลเดิมแทนการรันใหม่
+tools:
+  ping_host:
+    status: pass
+    summary: 8.8.8.8 ตอบ 4/4 avg 24.5 ms
+    data: {avg_ms: 24.5}
+turns:
+  - user: ping 8.8.8.8 ให้หน่อย
+    model:
+      - call: {ping_host: {target: 8.8.8.8}}
+      - call: {ping_host: {target: 8.8.8.8}}
+      - call: {ping_host: {target: 8.8.8.8}}
+      - say: ping ไป 8.8.8.8 เฉลี่ย 24.5 ms ครับ
+    expect:
+      ran: [ping_host, ping_host]        # ครั้งที่ 3 ไม่ได้รัน
+      tool_replies_have: ["Already ran"]
+      answer_has: ["24.5 ms"]
+      unverified: []

@@ -1,0 +1,22 @@
+# agent "จบ turn" ได้ 2 แบบ: ตอบ หรือ ถามกลับ — คำถามกว้างเกินไป ถามกลับก่อนโดยไม่เรียก tool
+name: คำถามกว้าง agent ถามกลับก่อน แล้วข้อความถัดไปค่อยตรวจตามที่ผู้ใช้บอก
+tools:
+  dns_lookup:
+    status: fail
+    summary: DNS ของระบบหา github.com ไม่เจอ แต่ 1.1.1.1 หาเจอ
+    data: {match: false}
+turns:
+  - user: เน็ตมีปัญหา
+    model:
+      - say: ช่วยเล่าเพิ่มหน่อยครับ ว่าช้า หลุดบ่อย หรือเข้าไม่ได้บางเว็บ?
+    expect:
+      ran: []
+      transcript: [user, nta]
+      llm_calls: 1                       # ถามกลับเลย ไม่วนเรียก tool
+  - user: เข้าไม่ได้บางเว็บ เช่น github.com
+    model:
+      - call: {dns_lookup: {target: github.com}}
+      - say: DNS ของเครื่องหา github.com ไม่เจอ แต่ 1.1.1.1 หาเจอ ปัญหาน่าจะอยู่ที่ DNS ของเครื่องครับ
+    expect:
+      ran: [dns_lookup]
+      answer_has: ["DNS"]

@@ -1,0 +1,28 @@
+# งานข้ามข้อความ: agent ขอให้ผู้ใช้ทำ (สลับเน็ต — agent ไม่สลับเอง) แล้วจบ turn
+# ข้อความถัดไปวัดต่อ และเทียบกับตัวเลขจากข้อความก่อนได้ (นับเป็นหลักฐานของ fact_check)
+name: เทียบ Wi-Fi กับ hotspot ข้าม 2 ข้อความ
+tools:
+  ping_host:
+    status: pass
+    summary: 1.1.1.1 ตอบ 4/4 avg 48.3 ms
+    data: {avg_ms: 48.3}
+turns:
+  - user: Wi-Fi กับ hotspot มือถือ อันไหนดีกว่า
+    model:
+      - call: {ping_host: {target: 1.1.1.1}}
+      - say: ตอนนี้บน Wi-Fi ping เฉลี่ย 48.3 ms ช่วยสลับไปใช้ hotspot แล้วพิมพ์บอกผมนะครับ
+    expect:
+      ran: [ping_host]
+      answer_has: ["hotspot"]
+  - user: สลับแล้ว
+    tools:
+      ping_host:
+        status: pass
+        summary: 1.1.1.1 ตอบ 4/4 avg 31.6 ms
+        data: {avg_ms: 31.6}
+    model:
+      - call: {ping_host: {target: 1.1.1.1}}
+      - say: บน hotspot เฉลี่ย 31.6 ms เร็วกว่า Wi-Fi ที่ได้ 48.3 ms เมื่อกี้ครับ
+    expect:
+      ran: [ping_host]
+      unverified: []                     # 48.3 มาจากข้อความก่อน ยังนับเป็นหลักฐาน

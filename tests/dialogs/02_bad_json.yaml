@@ -1,0 +1,18 @@
+# guardrail 3: arguments ไม่ใช่ JSON → ส่ง error ให้โมเดลแก้ ไม่รัน tool ไม่ล่ม
+name: โมเดลส่ง JSON พัง ได้ error กลับไปแล้วเรียกใหม่ถูก
+tools:
+  dns_lookup:
+    status: pass
+    summary: github.com ได้ IP ตรงกันทั้ง DNS ของระบบและ 1.1.1.1
+    data: {match: true}
+turns:
+  - user: เข้า github.com ไม่ได้ DNS มีปัญหาไหม
+    model:
+      - call: {dns_lookup: "{target: github.com"}   # string = arguments ตามที่ Ollama ส่งมา (พัง)
+      - call: {dns_lookup: {target: github.com}}
+      - say: DNS ปกติครับ ทั้ง DNS ของเครื่องและ 1.1.1.1 ให้ IP ตรงกัน
+    expect:
+      ran: [dns_lookup]                  # รันแค่ครั้งที่ JSON ถูก
+      tool_replies_have: ["not valid JSON"]
+      transcript: [user, tool, nta]      # call ที่พังไม่โผล่ให้ผู้ใช้เห็น
+      llm_calls: 3

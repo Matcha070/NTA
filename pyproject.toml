@@ -17,7 +17,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.5"]
+dev = ["pytest>=8", "ruff>=0.5", "pyyaml>=6"]  # pyyaml: อ่าน tests/dialogs/*.yaml
 
 [project.scripts]
 nta = "nta.cli:app"

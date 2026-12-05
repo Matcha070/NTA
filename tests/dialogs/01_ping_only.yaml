@@ -1,0 +1,18 @@
+# บทเรียนจาก eval (commit 02f0dab): ขอ ping อย่างเดียว → ping อย่างเดียว แล้วตอบด้วยตัวเลขจริง
+name: ขอ ping ตรงๆ ได้ผล ping พร้อมตัวเลขที่ตรวจที่มาได้
+tools:
+  ping_host:
+    status: pass
+    summary: 1.1.1.1 ตอบ 4/4 avg 11.2 ms loss 0%
+    data: {avg_ms: 11.2, loss_pct: 0}
+turns:
+  - user: ping 1.1.1.1 หน่อย
+    model:
+      - call: {ping_host: {target: 1.1.1.1}}
+      - say: ping ไป 1.1.1.1 ได้ครบ 4/4 เฉลี่ย 11.2 ms ไม่มี packet loss ถือว่าดีครับ
+    expect:
+      ran: [ping_host]
+      answer_has: ["11.2 ms"]
+      transcript: [user, tool, nta]
+      unverified: []
+      llm_calls: 2
