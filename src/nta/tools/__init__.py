@@ -13,6 +13,7 @@ from nta.tools.connectivity.tcp import tcp_port_check
 from nta.tools.connectivity.traceroute import traceroute
 from nta.tools.connectivity.wifi import wifi_info
 from nta.tools.history.background import start_monitor
+from nta.tools.history.monitor_results import get_monitor_results
 from nta.tools.history.snapshots import compare_snapshots, list_snapshots
 from nta.tools.history.suite import run_test_suite
 from nta.tools.nat.public_ip import public_ip_info
@@ -51,4 +52,5 @@ TOOL_REGISTRY: dict[str, Callable[..., ToolResult]] = {
     "list_snapshots": list_snapshots,
     "compare_snapshots": compare_snapshots,
     "start_monitor": start_monitor,  # ⚠️ ทำงานเบื้องหลังหลายชั่วโมง
+    "get_monitor_results": get_monitor_results,
 }

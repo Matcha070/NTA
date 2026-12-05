@@ -12,6 +12,7 @@ from nta.models import PLAN_STEPS_MAX, PLAN_STEPS_MIN
 from nta.monitor import EVERY_MIN_S, HOURS_MAX
 from nta.tools.connectivity.dns_check import RECORD_TYPES
 from nta.tools.connectivity.http import SCHEMES
+from nta.tools.history.monitor_results import HOURS_MAX as RESULTS_HOURS_MAX
 from nta.tools.history.snapshots import LIST_MAX
 from nta.validation import HOPS_MAX, LABEL_MAX, MONITOR_MAX_S, MONITOR_MIN_S, PING_COUNT_MAX
 
@@ -27,7 +28,10 @@ GROUPS: dict[str, tuple[str, ...]] = {
         "bandwidth_test", "bufferbloat_test",
     ),
     "nat": ("stun_nat_check", "public_ip_info"),
-    "history": ("run_test_suite", "list_snapshots", "compare_snapshots", "start_monitor"),
+    "history": (
+        "run_test_suite", "list_snapshots", "compare_snapshots", "start_monitor",
+        "get_monitor_results",
+    ),
 }
 
 # ---------- ชิ้นส่วน argument ที่ใช้ซ้ำ ----------
@@ -151,6 +155,12 @@ _ALL = [
            "hours": {"type": "number", "exclusiveMinimum": 0, "maximum": HOURS_MAX},
            "duration": DURATION},
           ("label", "target")),
+    _tool("get_monitor_results", "Hour-by-hour summary of a monitor: worst and best hour with "
+          "median, p95, loss and failed rounds. Use it to answer which time is worst.",
+          {"label": LABEL,
+           "hours": {"type": "number", "exclusiveMinimum": 0, "maximum": RESULTS_HOURS_MAX,
+                     "description": "look back this many hours from the latest round"}},
+          ("label",)),
 ]
 SCHEMAS: dict[str, dict] = {s["function"]["name"]: s for s in _ALL}
 

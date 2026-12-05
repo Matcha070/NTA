@@ -104,7 +104,7 @@ def test_enable_tools_lists_the_other_groups():
 
 def test_history_group_and_bandwidth_switch():
     assert set(GROUPS["history"]) == {"run_test_suite", "list_snapshots", "compare_snapshots",
-                                      "start_monitor"}
+                                      "start_monitor", "get_monitor_results"}
     props = SCHEMAS["run_test_suite"]["function"]["parameters"]["properties"]
     assert props["include_bandwidth"]["type"] == "boolean"
     assert "confirm" in props["include_bandwidth"]["description"].lower()

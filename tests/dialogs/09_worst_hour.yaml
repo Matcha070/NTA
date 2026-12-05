@@ -1,0 +1,17 @@
+# เงื่อนไข "เสร็จเมื่อ" ของ Phase 4: monitor ข้ามคืนแล้วถาม "ช่วงไหนแย่สุด" → ตอบด้วยตัวเลขจริงจาก tool
+name: ถามว่าเมื่อคืนช่วงไหนเน็ตแย่สุด
+tools:
+  get_monitor_results:
+    status: warn
+    summary: "หอ: 48 รอบ (05/12 20:00–06/12 03:50) · แย่สุด 05/12 21:00 median 85 ms · p95 210 · loss 0% · ดีสุด 06/12 03:00 median 28 ms · p95 35 · loss 0%"
+    data: {worst_hour: "05/12 21:00", best_hour: "06/12 03:00"}
+turns:
+  - user: เมื่อคืนที่ monitor ไว้ ช่วงไหนเน็ตหอแย่สุด
+    model:
+      - call: {enable_tools: {groups: [history]}}
+      - call: {get_monitor_results: {label: หอ}}
+      - say: ช่วงสามทุ่ม (21:00) แย่สุดครับ median 85 ms และ p95 ขึ้นไปถึง 210 ms ส่วนตีสาม (03:00) ดีสุดที่ 28 ms น่าจะเป็นช่วงที่คนในหอใช้เน็ตเยอะ
+    expect:
+      ran: [get_monitor_results]
+      answer_has: ["85 ms", "21:00"]
+      unverified: []
