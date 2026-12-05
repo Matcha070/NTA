@@ -292,3 +292,24 @@ def test_monitor_background_spawns_instead_of_running_here(monitor_env, monkeypa
     assert "[y/N]" in result.output  # ยังถามก่อนเหมือนเดิม
     assert len(spawned) == 1 and "4321" in result.output
     assert monitor_env["measured"] == []  # ไม่ได้วัดในหน้าต่างนี้
+
+
+# ---------- nta monitor-results (กราฟ · store ไฟล์ชั่วคราว) ----------
+def test_monitor_results_draws_the_graph(monkeypatch, tmp_path):
+    from test_monitor_results import night
+
+    from nta import cli
+    from nta.store import Store
+    from nta.tools.history import monitor_results
+
+    db = tmp_path / "nta.sqlite3"
+    with Store(db) as st:
+        for x in night():
+            st.add_sample(x)
+    monkeypatch.setattr(cli, "open_store", lambda: Store(db))
+    monkeypatch.setattr(monitor_results, "_running_label", lambda: None)
+    result = runner.invoke(app, ["monitor-results", "หอ"], terminal_width=120)
+    assert result.exit_code == 0, result.output
+    assert "█" in result.output and "แย่สุด" in result.output and "ทุกรอบ" in result.output
+    missing = runner.invoke(app, ["monitor-results", "คาเฟ่"])
+    assert missing.exit_code == 1 and "ยังไม่มีผล monitor" in missing.output

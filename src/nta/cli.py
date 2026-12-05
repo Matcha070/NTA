@@ -28,6 +28,7 @@ from nta.report import (
     ICON,
     render_check,
     render_diagnosis,
+    render_monitor,
     render_perf,
     render_plan,
     render_report,
@@ -38,6 +39,7 @@ from nta.settings import Settings, SettingsError, load_settings
 from nta.store import MonitorSample, Store
 from nta.tools import TOOL_REGISTRY
 from nta.tools.history.background import launch
+from nta.tools.history.monitor_results import get_monitor_results, recent_samples
 from nta.tools.history.suite import run_test_suite
 from nta.tools.performance.latency import DEFAULT_DURATION_S
 from nta.validation import InvalidInput, validate_label, validate_target
@@ -268,6 +270,20 @@ def monitor_cmd(
             console.print(f"[yellow]หยุดแล้ว — เก็บไว้ {len(saved)} รอบ[/yellow] (label {escape(plan.label)})")
             raise typer.Exit(130) from None
     console.print(f"เสร็จแล้ว — เก็บ {len(saved)} รอบไว้ใน label {escape(plan.label)}")
+
+
+@app.command("monitor-results")
+def monitor_results_cmd(
+    label: str = typer.Argument(..., help='label ที่ใช้ตอน monitor เช่น "หอ"'),
+    hours: float = typer.Option(24, "--hours", "-H", help="ย้อนหลังกี่ชั่วโมง นับจากรอบล่าสุด"),
+) -> None:
+    """กราฟผล monitor รายชั่วโมง: ช่วงไหนแย่สุด/ดีสุด (ไม่ใช้ AI)"""
+    with open_store() as store:
+        result = get_monitor_results(label, hours=hours, store=store)
+        samples = recent_samples(store, label.strip(), hours) if result.status != "error" else []
+    render_monitor(result, [s.median_ms for s in samples], console)
+    if result.status in ("fail", "error"):
+        raise typer.Exit(1 if result.status == "fail" else 2)
 
 
 # ---------- nta suite: วัดชุดมาตรฐานแล้วจำไว้ (ไม่ใช้ AI) ----------

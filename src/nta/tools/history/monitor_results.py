@@ -45,7 +45,7 @@ def hourly(samples: list[MonitorSample], tz: tzinfo | None = None) -> list[dict]
         out.append({
             "hour": hour,
             "rounds": len(rows),
-            "median_ms": statistics.median(medians) if medians else None,
+            "median_ms": round(statistics.median(medians), 1) if medians else None,
             "p95_ms": max(p95s) if p95s else None,
             "jitter_ms": round(statistics.fmean(jitters), 1) if jitters else None,
             "loss_pct": round(statistics.fmean(losses), 1),
@@ -63,8 +63,23 @@ def _badness(h: dict) -> tuple[float, float]:
 def _describe(h: dict) -> str:
     if h["median_ms"] is None:
         return f"{h['hour']} ไม่ได้คำตอบเลย (loss {h['loss_pct']:g}%)"
-    text = f"{h['hour']} median {h['median_ms']:g} ms · p95 {h['p95_ms']:g} · loss {h['loss_pct']:g}%"
-    return text
+    return f"{h['hour']} median {h['median_ms']:g} ms · p95 {h['p95_ms']:g} · loss {h['loss_pct']:g}%"
+
+
+def recent_samples(store: Store, label: str, hours: float) -> list[MonitorSample]:
+    """sample ของ label ย้อนหลัง hours ชม. นับจากรอบล่าสุด (ใช้ทั้งสรุปและ sparkline ของกราฟ)"""
+    every = store.samples(label)
+    if not every:
+        return []
+    since = every[-1].taken_at - timedelta(hours=hours)
+    return [s for s in every if s.taken_at >= since]
+
+
+def hour_problem(h: dict) -> bool:
+    """ชั่วโมงนี้มีปัญหาไหม (เกณฑ์เดียวกับคำเตือนอื่นใน config.py) — ใช้ทั้งสรุปและกราฟ"""
+    return bool(h["median_ms"] is None or h["median_ms"] > T.slow_ms
+                or h["loss_pct"] > T.loss_warn_pct or h["failed"]
+                or (h["jitter_ms"] or 0) > T.jitter_warn_ms)
 
 
 def get_monitor_results(label: str, hours: float = 24, store: Store | None = None) -> ToolResult:
@@ -83,18 +98,11 @@ def get_monitor_results(label: str, hours: float = 24, store: Store | None = Non
     except InvalidInput as e:
         return result("error", str(e))
 
-    def load(st: Store) -> list[MonitorSample]:
-        every = st.samples(label)
-        if not every:
-            return []
-        since = every[-1].taken_at - timedelta(hours=hours)
-        return [s for s in every if s.taken_at >= since]
-
     if store is None:
         with Store() as st:
-            samples = load(st)
+            samples = recent_samples(st, label, hours)
     else:
-        samples = load(store)
+        samples = recent_samples(store, label, hours)
     if not samples:
         return result("fail", f"ยังไม่มีผล monitor ชื่อ '{label}' — เริ่มด้วย start_monitor ก่อน")
 
@@ -113,10 +121,7 @@ def get_monitor_results(label: str, hours: float = 24, store: Store | None = Non
         summary += f" · รอบล่ม {failed}"
     if running:
         summary += " · ยังวัดอยู่ (ผลยังไม่ครบ)"
-    bad = (worst["median_ms"] is None or worst["median_ms"] > T.slow_ms
-           or worst["loss_pct"] > T.loss_warn_pct or worst["failed"]
-           or (worst["jitter_ms"] or 0) > T.jitter_warn_ms)
-    return result("warn" if bad else "pass", summary, {
+    return result("warn" if hour_problem(worst) else "pass", summary, {
         "label": label, "rounds": len(samples), "from": first, "to": last, "hours": rows,
         "worst_hour": worst["hour"], "best_hour": best["hour"], "failed": failed,
         "running": running,

@@ -103,3 +103,52 @@ def render_result(result: ToolResult, console: Console, show_raw: bool = False) 
         console.rule("raw output")
         console.print(result.raw, markup=False, highlight=False)
     console.print(f"[dim]ใช้เวลา {result.duration_ms} ms[/dim]")
+
+
+# ---------- กราฟ monitor (Phase 4) ----------
+SPARK = "▁▂▃▄▅▆▇█"
+BAR_WIDTH = 30
+
+
+def sparkline(values: list[float | None]) -> str:
+    """กราฟจิ๋วบรรทัดเดียว: เตี้ย = เร็ว สูง = ช้า · รอบที่ล่ม (None) = × ไม่ใช่ช่องว่าง"""
+    real = [v for v in values if v is not None]
+    if not real:
+        return "×" * len(values)
+    lo, hi = min(real), max(real)
+
+    def level(v: float) -> str:
+        if hi == lo:
+            return SPARK[3]  # เท่ากันหมด = ระดับกลาง (กันหารด้วย 0)
+        return SPARK[int((v - lo) / (hi - lo) * (len(SPARK) - 1) + 0.5)]
+
+    return "".join("×" if v is None else level(v) for v in values)
+
+
+def render_monitor(result: ToolResult, medians: list[float | None], console: Console) -> None:
+    """ผล get_monitor_results → กราฟแท่ง median รายชั่วโมง + sparkline ทุกรอบ"""
+    from nta.tools.history.monitor_results import hour_problem
+
+    console.print(f"{ICON.get(result.status, '?')} {result.summary}", markup=False)
+    hours = result.data.get("hours")
+    if not hours:
+        return
+    scale = max((h["median_ms"] for h in hours if h["median_ms"] is not None), default=1) or 1
+    table = Table(title=f"monitor '{result.data['label']}' — median รายชั่วโมง (แท่งยาว = ช้า)")
+    for col, justify in (("ชั่วโมง", "left"), ("median", "left"), ("ms", "right"),
+                         ("p95", "right"), ("loss", "right"), ("ล่ม", "right"), ("", "left")):
+        table.add_column(col, justify=justify)
+    for h in hours:
+        style = "red" if hour_problem(h) else "green"
+        if h["median_ms"] is None:
+            bar, ms = "[red]× ไม่ได้คำตอบเลย[/red]", "—"
+        else:
+            cells = max(1, round(h["median_ms"] / scale * BAR_WIDTH))
+            bar, ms = f"[{style}]{'█' * cells}[/{style}]", f"{h['median_ms']:g}"
+        mark = ("◀ แย่สุด" if h["hour"] == result.data["worst_hour"]
+                else "◀ ดีสุด" if h["hour"] == result.data["best_hour"] else "")
+        table.add_row(h["hour"], bar, ms, "—" if h["p95_ms"] is None else f"{h['p95_ms']:g}",
+                      f"{h['loss_pct']:g}%", str(h["failed"] or ""), mark)
+    console.print(table)
+    console.print(f"ทุกรอบ ({len(medians)}): {sparkline(medians)}  (เตี้ย = เร็ว · สูง = ช้า · × = ล่ม)",
+                  markup=False)
