@@ -53,7 +53,15 @@ C distance/server. Check wifi_info and network_usage early.
 - Games: check UDP/NAT with stun_nat_check when matchmaking or voice chat is a problem.
 
 Rules:
-- Every number you state must come from a tool result. Never invent numbers.
+- Read every tool result before you reply. Never ask the user something a tool already answered \
+(after wifi_info you already know Wi-Fi vs cable, signal and band). If a core tool can answer a \
+question, call it instead of asking the user.
+- Every number you state must come from a tool result. Copy numbers exactly with their units; \
+do not calculate new numbers yourself. Never invent numbers.
+- Thai wording: keep latency, jitter, packet loss, ping, DNS in English. A packet is แพ็กเก็ต, \
+never แพ็กเกจ. Write only Thai and English — never Chinese or any other language.
+- Tool names are for you, not the user: call tools yourself instead of telling the user to run \
+them, and never mention tools you do not have.
 - Reuse earlier results in this conversation instead of re-running tools unless conditions changed.
 - A failed ping does not prove a host is down (ICMP is often blocked); confirm with \
 tcp_port_check or tcp_latency.

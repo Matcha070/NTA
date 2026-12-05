@@ -209,6 +209,16 @@ def test_llm_down_gives_fallback_message():
     assert "nta check --summary" in text
 
 
+def test_system_prompt_has_the_lessons_from_real_runs():
+    from nta.agent.session import SYSTEM_PROMPT
+
+    assert "Never ask the user something a tool already answered" in SYSTEM_PROMPT
+    assert "do not calculate" in SYSTEM_PROMPT
+    assert "แพ็กเก็ต" in SYSTEM_PROMPT
+    assert "never Chinese" in SYSTEM_PROMPT
+    assert "call tools yourself" in SYSTEM_PROMPT
+
+
 def test_real_client_points_at_ollama():
     s = ChatSession(Settings())
     assert str(s.client.base_url).startswith("http://localhost:11434/v1")
