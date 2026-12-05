@@ -97,16 +97,27 @@ def test_show_report_matches_the_report_model():
     assert "likely_cause" not in params["required"]  # ยังสรุปต้นเหตุไม่ได้ก็ส่งรายงานได้
 
 
+def test_saved_results_are_in_core():
+    """โมเดลจริง: "วัดไว้แล้ว เทียบเลย" มองไม่เห็น compare ในเมนู → พูดว่า "กำลังเทียบ" แต่ไม่เรียก
+    ย้ายแค่ compare → "ช่วงไหนแย่สุด" หยิบ compare มาตอบแทน get_monitor_results (ที่ยังซ่อนอยู่)
+    run_test_suite ซ่อนอยู่ → "หอ vs hotspot" ถามกลับ แล้วพูดว่า "กำลังวัด" แต่ไม่เรียก"""
+    for name in SAVED:
+        assert name in GROUPS["core"]
+
+
 def test_enable_tools_lists_the_other_groups():
     groups = SCHEMAS["enable_tools"]["function"]["parameters"]["properties"]["groups"]
     assert set(groups["items"]["enum"]) == set(GROUPS) - {"core"}
 
 
+# เทียบเครือข่าย/ดูผลเก่า ใช้ได้ตั้งแต่ข้อความแรก (ไม่มีตัวไหนต้องถามยืนยันโดยปริยาย)
+SAVED = ("run_test_suite", "list_snapshots", "compare_snapshots", "get_monitor_results")
+
+
 def test_history_group_and_bandwidth_switch():
-    assert set(GROUPS["history"]) == {"run_test_suite", "list_snapshots", "compare_snapshots",
-                                      "start_monitor", "get_monitor_results"}
+    assert set(GROUPS["history"]) == {"start_monitor"}  # เบื้องหลังหลายชั่วโมง + ถามยืนยันเสมอ
     props = SCHEMAS["run_test_suite"]["function"]["parameters"]["properties"]
     assert props["include_bandwidth"]["type"] == "boolean"
     assert "confirm" in props["include_bandwidth"]["description"].lower()
-    for name in GROUPS["history"]:  # ห้ามโมเดลส่ง store / on_step เข้ามาเอง
+    for name in (*GROUPS["history"], *SAVED):  # ห้ามโมเดลส่ง store / on_step เข้ามาเอง
         assert {"store", "on_step"}.isdisjoint(SCHEMAS[name]["function"]["parameters"]["properties"])

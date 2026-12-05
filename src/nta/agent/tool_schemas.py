@@ -20,6 +20,9 @@ from nta.validation import HOPS_MAX, LABEL_MAX, MONITOR_MAX_S, MONITOR_MIN_S, PI
 GROUPS: dict[str, tuple[str, ...]] = {
     "core": (
         "get_interfaces", "get_default_gateway", "wifi_info", "ping_host", "dns_lookup",
+        # เทียบเครือข่าย + ดูผลเก่า — ลองกับ qwen3:8b: อยู่หลัง enable_tools แล้วโมเดลไม่รู้ว่ามี
+        # → ถามกลับ / พูดว่า "กำลังวัด" แต่ไม่เรียก / หยิบ tool ที่มองเห็นมาตอบแทน
+        "run_test_suite", "list_snapshots", "compare_snapshots", "get_monitor_results",
         "enable_tools", "report_plan", "show_report",
     ),
     "connectivity": ("captive_portal_check", "tcp_port_check", "http_check", "traceroute"),
@@ -28,10 +31,7 @@ GROUPS: dict[str, tuple[str, ...]] = {
         "bandwidth_test", "bufferbloat_test",
     ),
     "nat": ("stun_nat_check", "public_ip_info"),
-    "history": (
-        "run_test_suite", "list_snapshots", "compare_snapshots", "start_monitor",
-        "get_monitor_results",
-    ),
+    "history": ("start_monitor",),  # เบื้องหลังหลายชั่วโมง + ถามยืนยันเสมอ
 }
 
 # ---------- ชิ้นส่วน argument ที่ใช้ซ้ำ ----------
@@ -76,7 +76,7 @@ _ALL = [
           ("target",)),
     _tool("enable_tools", "Unlock more tool groups for the next steps: connectivity (TCP, HTTPS, "
           "traceroute, captive portal), performance (latency, speed), nat (UDP/NAT for games), "
-          "history (save, list and compare measurements).",
+          "history (background monitor for hours).",
           {"groups": {"type": "array",
                       "items": {"type": "string", "enum": [g for g in GROUPS if g != "core"]}}},
           ("groups",)),

@@ -8,8 +8,7 @@ tools:
 turns:
   - user: เมื่อคืนที่ monitor ไว้ ช่วงไหนเน็ตหอแย่สุด
     model:
-      - call: {enable_tools: {groups: [history]}}
-      - call: {get_monitor_results: {label: หอ}}
+      - call: {get_monitor_results: {label: หอ}}   # อ่านผลเก่า = core ไม่ต้อง enable_tools
       - say: ช่วงสามทุ่ม (21:00) แย่สุดครับ median 85 ms และ p95 ขึ้นไปถึง 210 ms ส่วนตีสาม (03:00) ดีสุดที่ 28 ms น่าจะเป็นช่วงที่คนในหอใช้เน็ตเยอะ
     expect:
       ran: [get_monitor_results]

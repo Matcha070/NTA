@@ -9,7 +9,6 @@ tools:
 turns:
   - user: เน็ตหอกับ hotspot มือถือ อันไหนเล่นเกม example-game.test ดีกว่า
     model:
-      - call: {enable_tools: {groups: [history]}}
       - call: {run_test_suite: {label: หอ, target: example-game.test}}
       - say: วัดเน็ตหอเสร็จแล้วครับ ช่วยสลับไปต่อ hotspot แล้วพิมพ์ "พร้อม" นั่งที่เดิมด้วยนะครับ จะได้เทียบแฟร์ๆ
     expect:

@@ -546,6 +546,13 @@ def test_next_message_can_measure_the_other_network(ran):
     assert [kw["label"] for _, kw in ran] == ["หอ", "hotspot"]
 
 
+def test_compare_saved_results_without_enabling_a_group(ran):
+    s = session(call(("compare_snapshots", {"label_a": "หอ", "label_b": "hotspot"})), say("hotspot ดีกว่า"))
+    s.ask("วัดไว้แล้วชื่อ หอ กับ hotspot เทียบให้หน่อย")
+    assert [name for name, _ in ran] == ["compare_snapshots"]
+    assert "compare_snapshots" in tool_names(s.client.requests[0])
+
+
 def test_system_prompt_names_every_tool_group():
     """โมเดลจริง: prompt บอกแค่ 3 กลุ่ม → เทียบหอ/hotspot ไม่เคยเปิด history (ถามกลับวนแทน)"""
     from nta.agent.session import SYSTEM_PROMPT

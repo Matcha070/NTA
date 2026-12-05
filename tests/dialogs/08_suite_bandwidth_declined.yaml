@@ -5,7 +5,6 @@ confirm: [n]
 turns:
   - user: วัดเน็ตหอแบบครบชุดรวมความเร็วด้วย
     model:
-      - call: {enable_tools: {groups: [history]}}
       - call: {run_test_suite: {label: หอ, include_bandwidth: true}}
       - call: {run_test_suite: {label: หอ}}
       - say: ไม่ได้วัดความเร็วตามที่ไม่อนุญาตครับ แต่วัดชุดมาตรฐานแบบใช้ data น้อยให้แล้ว
