@@ -230,6 +230,57 @@ def test_results_from_earlier_messages_count_as_evidence(monkeypatch):
     assert s.unverified == []
 
 
+# ---------- บีบ context (guardrail 5) ----------
+@pytest.fixture
+def big_ping(monkeypatch):
+    """ping ที่ data ก้อนใหญ่ (~6,000 ตัวอักษร) — 2 ครั้งก็เกิน 70% ของ context 4096"""
+    monkeypatch.setitem(TOOL_REGISTRY, "ping_host", lambda **kw: ToolResult(
+        tool="ping_host", target=kw["target"], status="pass", summary="avg 47.6 ms",
+        data={"avg_ms": 47.6, "rtts": [10000 + i for i in range(1000)]}, duration_ms=1))
+
+
+def small_session(*replies):
+    return ChatSession(Settings(context_length=4096), client=FakeLLM(*replies))
+
+
+def test_old_tool_results_shrink_to_one_line_when_context_is_nearly_full(big_ping):
+    ping = ("ping_host", {"target": "1.1.1.1"})
+    s = small_session(call(ping), say("avg 47.6 ms"), call(ping), say("ยัง 47.6 ms"))
+    s.ask("ping")
+    s.ask("ping อีกที")
+    after_second_ping = s.client.requests[3]["messages"]
+    old, new = [m["content"] for m in after_second_ping if m["role"] == "tool"]
+    assert old.startswith("[older result, details removed]")
+    assert "ping_host" in old and "pass" in old and "avg 47.6 ms" in old
+    assert "10999" not in old  # data ก้อนใหญ่หายไป
+    assert "10999" in new  # ผลของข้อความปัจจุบันยังอยู่ครบ
+
+
+def test_short_chats_are_not_compacted(ran):
+    ping = ("ping_host", {"target": "1.1.1.1"})
+    s = session(call(ping), say("ok"), call(ping), say("ok"))
+    s.ask("ping")
+    s.ask("ping อีกที")
+    assert all(not r.startswith("[older") for r in tool_replies(s))
+
+
+def test_compacted_results_still_count_as_evidence(big_ping):
+    ping = ("ping_host", {"target": "1.1.1.1"})
+    s = small_session(call(ping), say("ok"), call(ping), say("ok"), say("รอบแรก rtt 10500 ms"))
+    s.ask("ping")
+    s.ask("ping อีกที")  # รอบนี้ผลแรกถูกย่อ
+    s.ask("รอบแรกได้เท่าไร")
+    assert s.unverified == []  # fact_check ยังเห็นตัวเลขจากผลเต็ม
+
+
+def test_errors_are_kept_short_when_compacted(big_ping):
+    ping = ("ping_host", {"target": "1.1.1.1"})
+    s = small_session(call(("format_disk", {}), ping), say("ok"), call(ping), say("ok"))
+    s.ask("ping")
+    s.ask("ping อีกที")
+    assert "unknown tool" in tool_replies(s)[0]  # ข้อความ error สั้นอยู่แล้ว ไม่ต้องย่อ
+
+
 def test_system_prompt_has_the_lessons_from_real_runs():
     from nta.agent.session import SYSTEM_PROMPT
 

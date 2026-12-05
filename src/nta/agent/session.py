@@ -6,7 +6,9 @@
 - โมเดลตอบเป็นข้อความ (ตอบ / ถามกลับ / ขอให้ผู้ใช้ทำอะไร) = จบ turn แล้วรอผู้ใช้
 - guardrails สำหรับโมเดลเล็ก: ≤ 15 tool call ต่อข้อความ, call ซ้ำครั้งที่ 3 = ใช้ผลเดิม,
   JSON พัง/tool ไม่รู้จัก/กลุ่มยังไม่เปิด = ส่ง error ให้แก้, tool ⚠️ ต้องถามผู้ใช้ก่อน
-- ยังไม่มี (รอบถัดไป): บีบ context, report_plan / show_report / lookup_concept
+- บีบ context: ก่อนส่งแต่ละรอบ ถ้าประมาณแล้วเกิน 70% ของ context → ผล tool ของข้อความก่อนๆ
+  เหลือบรรทัดเดียว (tool: status — summary) ส่วนผลเต็มเก็บใน self.full_results ให้ fact_check
+- ยังไม่มี (รอบถัดไป): report_plan / show_report / lookup_concept
 """
 
 import json
@@ -27,6 +29,12 @@ REPEAT_LIMIT = 3  # tool เดิม + argument เดิม ครั้งท
 LLM_TIMEOUT_S = 120  # โมเดลบนเครื่องอาจคิดนาน
 GROUP_OF = {name: group for group, names in GROUPS.items() for name in names}
 THINK = re.compile(r"<think>.*?</think>", re.DOTALL)
+COMPACT_AT = 0.7  # ใช้ context เกิน 70% → ย่อผล tool เก่า (เผื่อที่ให้คำตอบของโมเดล)
+# ประมาณ token จากจำนวนตัวอักษร — usage.prompt_tokens ของ Ollama เป็น 0 ได้เมื่อ prompt ถูก cache
+# จึงใช้นับไม่ได้. วัดกับ qwen3:8b: ไทย ~3.4 ตัวอักษร/token, JSON ตัวเลขเยอะ ~2.4 (ตัวเลขแยกทีละหลัก)
+# → ใช้ 2 ให้ประมาณเกินเสมอ: ย่อเร็วไปหน่อยไม่เป็นไร แต่ประมาณขาด = Ollama ตัดของทิ้งเงียบๆ
+CHARS_PER_TOKEN = 2
+COMPACTED = "[older result, details removed]"
 LIMIT_NOTE = (
     f"Tool limit reached ({MAX_CALLS_PER_TURN} calls). Do not call tools. "
     "Summarize for the user in Thai what you found so far and what to try next."
@@ -85,6 +93,22 @@ def strip_think(text: str | None) -> str:
     return THINK.sub("", text or "").strip()
 
 
+def estimate_tokens(*parts) -> int:
+    """ประมาณจำนวน token ของสิ่งที่จะส่งให้โมเดล (messages, tools)"""
+    return sum(len(json.dumps(p, ensure_ascii=False)) for p in parts) // CHARS_PER_TOKEN
+
+
+def compact_line(content: str) -> str:
+    """ผล tool เต็ม → บรรทัดเดียว; ข้อความที่ไม่ใช่ ToolResult (error/ข้อความระบบ) สั้นอยู่แล้ว เก็บไว้"""
+    try:
+        result = json.loads(content)
+    except json.JSONDecodeError:
+        return content
+    if not isinstance(result, dict) or "tool" not in result:
+        return content
+    return f"{COMPACTED} {result['tool']}: {result.get('status')} — {result.get('summary', '')}"
+
+
 def _assistant_entry(msg) -> dict:
     """แปลงข้อความของโมเดลเป็น dict สำหรับเก็บในประวัติ (เขียนเองชัดๆ ไม่พึ่งรูปแบบภายในของ SDK)"""
     entry: dict = {"role": "assistant", "content": msg.content or ""}
@@ -117,10 +141,14 @@ class ChatSession:
         self.groups: set[str] = {"core"}
         self.unverified: list[str] = []  # ตัวเลขในคำตอบล่าสุดที่หาไม่เจอในหลักฐาน
         self.messages: list[dict] = [{"role": "system", "content": SYSTEM_PROMPT}]
+        # ตำแหน่งใน messages → ผลเต็มก่อนถูกย่อ (ใช้ตำแหน่ง เพราะ tool_call_id ซ้ำข้ามข้อความได้)
+        self.full_results: dict[int, str] = {}
+        self.turn_start = 0  # index ของข้อความผู้ใช้ใน turn นี้ — ผลก่อนหน้านี้ย่อได้
 
     # ---------- 1 ข้อความของผู้ใช้ = 1 turn ----------
     def ask(self, user_text: str) -> str:
         """ประมวลผล 1 ข้อความของผู้ใช้ → คำตอบ (หรือคำถามกลับ) ของ agent"""
+        self.turn_start = len(self.messages)
         self.messages.append({"role": "user", "content": user_text})
         self.unverified = []
         seen: Counter = Counter()
@@ -148,11 +176,26 @@ class ChatSession:
     def _finish(self, msg) -> str:
         """คำตอบสุดท้ายของ turn + ตรวจว่าตัวเลขมาจากผล tool / ผู้ใช้จริง (ทั้งแชท ไม่ใช่แค่ turn นี้)"""
         answer = strip_think(msg.content)
-        evidence = [m["content"] for m in self.messages if m["role"] in ("tool", "user")]
+        evidence = [
+            self.full_results.get(i, m["content"])  # ผลเต็ม แม้ถูกย่อไปแล้ว
+            for i, m in enumerate(self.messages)
+            if m["role"] in ("tool", "user")
+        ]
         self.unverified = unverified_numbers(answer, evidence)
         return answer
 
+    def _compact_if_needed(self, tools: list[dict] | None) -> None:
+        """guardrail 5: ใกล้เต็ม context → ย่อผล tool ของข้อความก่อนๆ (ของ turn นี้เก็บไว้ครบ)"""
+        budget = self.settings.context_length * COMPACT_AT
+        if estimate_tokens(self.messages, tools or []) <= budget:
+            return
+        for i, m in enumerate(self.messages[: self.turn_start]):
+            if m["role"] == "tool" and i not in self.full_results:
+                self.full_results[i] = m["content"]
+                self.messages[i] = {**m, "content": compact_line(m["content"])}  # dict ใหม่
+
     def _complete(self, tools: list[dict] | None):
+        self._compact_if_needed(tools)
         kwargs: dict = {
             "model": self.settings.model,
             "messages": self.messages,
