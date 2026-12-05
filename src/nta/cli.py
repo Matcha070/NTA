@@ -21,6 +21,7 @@ from nta.explain import EXPLAIN
 from nta.export import save_chat
 from nta.perf import DEFAULT_PERF_S, run_perf
 from nta.report import (
+    ICON,
     render_check,
     render_diagnosis,
     render_perf,
@@ -187,6 +188,7 @@ def tool_cmd(
 CHAT_HELP = (
     "คำสั่ง: /help ดูคำสั่ง · /reset เริ่มบทสนทนาใหม่ · /model <ชื่อ> เปลี่ยนโมเดล · /exit ออก\n"
     "/save บันทึกแชทเป็น Markdown (ฉบับเต็ม) · /save share ฉบับแชร์ได้ (บัง IP / ชื่อ Wi-Fi)\n"
+    "/explain on|off โหมดอธิบาย (แต่ละ tool ทำอะไร ทำไม อ่านผลยังไง)\n"
     "Ctrl+C ระหว่าง AI คิด = ยกเลิกคำถามนั้น"
 )
 CHATS_DIR = Path("data/chats")  # data/ อยู่ใน .gitignore
@@ -202,14 +204,29 @@ def make_session(settings: Settings) -> ChatSession:
     return ChatSession(settings, ask_confirm=lambda prompt: console.input(prompt, markup=False))
 
 
-def _show_tool(name: str, args: dict) -> None:
+def _show_tool(name: str, args: dict, explain: bool) -> None:
     shown = ", ".join(f"{k}={v}" for k, v in args.items())
     console.print(f"  [dim]⚙️ {name}({escape(shown)})[/dim]")
+    if explain and (info := EXPLAIN.get(name)):
+        console.print(f"     🔍 [bold]กำลังทำอะไร:[/bold] {escape(info['what'])}")
+        console.print(f"     🤔 [bold]ทำไม:[/bold] {escape(info['why'])}")
 
 
-def _new_session(settings: Settings) -> ChatSession:
+def _show_tool_done(event: dict, explain: bool) -> None:
+    """โหมดอธิบาย: ผลที่ได้ + วิธีอ่านผล (ข้อความคงที่จาก explain.py ไม่ต้องให้ AI แต่ง)"""
+    if not explain:
+        return
+    console.print(f"     ↳ {ICON.get(event['status'], '')} {escape(event['summary'])}")
+    measured = event["status"] in ("pass", "warn", "fail")  # error/skipped = ไม่มีผลให้อ่าน
+    if measured and (info := EXPLAIN.get(event["name"])):
+        console.print(f"     📊 [bold]อ่านผลยังไง:[/bold] [dim]{escape(info['read'])}[/dim]")
+
+
+def _new_session(settings: Settings, explain: bool = False) -> ChatSession:
     session = make_session(settings)
-    session.on_tool = _show_tool
+    session.explain = explain
+    session.on_tool = lambda name, args: _show_tool(name, args, session.explain)
+    session.on_tool_done = lambda event: _show_tool_done(event, session.explain)
     session.on_plan = lambda plan, revised: render_plan(plan, revised, console)
     session.on_report = lambda report: render_report(report, console)
     return session
@@ -234,7 +251,15 @@ def _chat_command(text: str, session: ChatSession) -> ChatSession | None:
         console.print(CHAT_HELP, markup=False)
     elif command == "/reset":
         console.print("🧹 เริ่มใหม่ — ล้างความจำของบทสนทนาแล้ว")
-        return _new_session(session.settings)
+        return _new_session(session.settings, explain=session.explain)
+    elif command == "/explain":
+        if arg.strip() not in ("on", "off"):
+            state = "เปิด" if session.explain else "ปิด"
+            console.print(f"โหมดอธิบายตอนนี้: {state} — ใช้ /explain on หรือ /explain off")
+        else:
+            session.explain = arg.strip() == "on"
+            console.print("🔍 เปิดโหมดอธิบาย: ก่อน/หลังแต่ละ tool จะบอกว่าทำอะไร ทำไม อ่านผลยังไง"
+                          if session.explain else "ปิดโหมดอธิบายแล้ว")
     elif command == "/model" and arg.strip():
         wanted = replace(session.settings, model=arg.strip())
         health = check_llm(wanted)
@@ -253,6 +278,9 @@ def _chat_command(text: str, session: ChatSession) -> ChatSession | None:
 @app.command("chat")
 def chat_cmd(
     model: str | None = typer.Option(None, "--model", "-m", help="ชื่อโมเดล (แทน NTA_MODEL)"),
+    explain: bool = typer.Option(
+        False, "--explain", "-e", help="โหมดอธิบาย: บอกว่าแต่ละ tool ทำอะไร ทำไม อ่านผลยังไง"
+    ),
 ) -> None:
     """คุยกับ NTA เป็นภาษาไทย — AI บนเครื่อง (Ollama) เลือกเรียก tools เอง"""
     try:
@@ -272,7 +300,7 @@ def chat_cmd(
     console.print(f"✅ {escape(health.message)}")
     console.print(CHAT_HELP, markup=False, style="dim")
 
-    session = _new_session(settings)
+    session = _new_session(settings, explain=explain)
     while True:
         try:
             text = console.input("\n[bold cyan]คุณ ›[/bold cyan] ").strip()

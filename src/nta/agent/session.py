@@ -163,6 +163,8 @@ class ChatSession:
         self.settings = settings
         self.ask_confirm = ask_confirm
         self.on_tool: Callable[[str, dict], None] | None = None  # ให้ UI แสดง ⚙️ แบบ live
+        self.on_tool_done: Callable[[dict], None] | None = None  # tool เสร็จ/ข้าม (ให้ /explain)
+        self.explain = False  # โหมดอธิบายของ UI (เก็บไว้ที่นี่ให้ข้าม /reset ได้)
         # ให้ UI แสดง 📋 แผน (revised=True → 🔄 ปรับแผน ใน turn เดียวกัน)
         self.on_plan: Callable[[InvestigationPlan, bool], None] | None = None
         self.planned_this_turn = False
@@ -321,8 +323,11 @@ class ChatSession:
 
     def _record_tool(self, name: str, args: dict, status: str, summary: str,
                      data: dict | None = None) -> None:
-        self.transcript.append({"kind": "tool", "name": name, "args": args, "status": status,
-                                "summary": summary, "data": data or {}})
+        event = {"kind": "tool", "name": name, "args": args, "status": status,
+                 "summary": summary, "data": data or {}}
+        self.transcript.append(event)
+        if self.on_tool_done:
+            self.on_tool_done(event)
 
     def _plan(self, args: dict) -> str:
         """report_plan: ตรวจแบบฟอร์มด้วย pydantic → แสดงผู้ใช้ · ผิด = ส่ง error ให้โมเดลแก้"""

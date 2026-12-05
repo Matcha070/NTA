@@ -440,6 +440,17 @@ def test_declined_tool_is_recorded_as_skipped(ran):
     assert s.transcript[1]["status"] == "skipped"
 
 
+def test_on_tool_done_reports_each_finished_tool(ran):
+    done = []
+    s = session(call(("enable_tools", {"groups": ["performance"]})),
+                call(("ping_host", {"target": "1.1.1.1"}), ("bandwidth_test", {})), say("ok"),
+                answers=["n"])
+    s.on_tool_done = done.append
+    s.ask("วัด")
+    assert [(e["name"], e["status"]) for e in done] == [("ping_host", "pass"),
+                                                         ("bandwidth_test", "skipped")]
+
+
 def test_internal_nudges_are_not_in_the_transcript(ran):
     s = session(say("มี 丢包"), say("มี packet loss"))
     s.ask("เน็ตกระตุก")

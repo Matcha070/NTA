@@ -182,6 +182,54 @@ def test_help_mentions_save(chat):
     assert "/save" in out.output
 
 
+# ---------- /explain: โหมดอธิบายสำหรับมือใหม่ ----------
+PING = call(("ping_host", {"target": "1.1.1.1"}))
+# ข้อความเต็ม ไม่ใช่แค่ emoji — "🤔 กำลังคิด…" ขึ้นทุกครั้งอยู่แล้ว
+EXPLAINED = ("🔍 กำลังทำอะไร", "🤔 ทำไม", "↳ ✅ ok", "📊 อ่านผลยังไง")
+
+
+def test_explain_flag_shows_what_why_and_how_to_read(chat, ran):
+    chat["replies"] = [PING, say("ปกติ")]
+    out = runner.invoke(app, ["chat", "--explain"], input="ping\n/exit\n")
+    for mark in EXPLAINED:
+        assert mark in out.output, mark
+    assert "ICMP" in out.output  # ข้อความจาก explain.py ของ ping_host
+
+
+def test_explain_is_off_by_default(chat, ran):
+    chat["replies"] = [PING, say("ปกติ")]
+    out = runner.invoke(app, ["chat"], input="ping\n/exit\n")
+    assert not any(mark in out.output for mark in EXPLAINED)
+
+
+def test_explain_can_be_turned_on_and_off(chat, ran):
+    chat["replies"] = [PING, say("1"), PING, say("2")]
+    out = runner.invoke(app, ["chat"], input="/explain on\nping\n/explain off\nping\n/exit\n")
+    first, second = out.output.split("NTA ›")[:2]
+    assert "🔍" in first
+    assert "🔍" not in second.split("/explain off")[-1]
+
+
+def test_explain_skips_how_to_read_when_the_tool_failed(chat, monkeypatch):
+    """เจอจริง: dns_lookup ได้ IP แทนชื่อ → 💥 แต่ยังขึ้น "ได้ IP ทั้งคู่ = ปกติ" ชวนงง"""
+    monkeypatch.setitem(TOOL_REGISTRY, "dns_lookup", lambda **kw: ToolResult(
+        tool="dns_lookup", status="error", summary="ต้องใช้ชื่อ", duration_ms=1))
+    chat["replies"] = [call(("dns_lookup", {"target": "1.1.1.1"})), say("ต้องใช้ชื่อครับ")]
+    out = runner.invoke(app, ["chat", "--explain"], input="dns\n/exit\n")
+    assert "↳ 💥 ต้องใช้ชื่อ" in out.output
+    assert "📊" not in out.output
+
+
+def test_explain_survives_reset(chat):
+    runner.invoke(app, ["chat", "--explain"], input="/reset\n/exit\n")
+    assert chat["sessions"][1].explain is True
+
+
+def test_explain_bad_argument_shows_usage(chat):
+    out = runner.invoke(app, ["chat"], input="/explain maybe\n/exit\n")
+    assert "/explain on" in out.output and "/explain off" in out.output
+
+
 def test_ctrl_c_cancels_only_that_question(chat):
     chat["replies"] = [KeyboardInterrupt(), say("ตอบคำถามใหม่")]
     out = runner.invoke(app, ["chat"], input="คำถามแรก\nคำถามใหม่\n/exit\n")
