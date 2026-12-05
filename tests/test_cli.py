@@ -277,3 +277,18 @@ def test_tool_command_refuses_tools_that_need_more_than_a_target():
     result = runner.invoke(app, ["tool", "run_test_suite", "example-game.test"])
     assert result.exit_code == 2
     assert "label" in result.output and "nta suite" in result.output
+
+
+def test_monitor_background_spawns_instead_of_running_here(monitor_env, monkeypatch, tmp_path):
+    from nta.tools.history import background
+
+    spawned = []
+    monkeypatch.setattr(background, "STATE", tmp_path / "monitor.json")
+    monkeypatch.setattr(background, "LOG_DIR", tmp_path / "logs")
+    monkeypatch.setattr(background, "_spawn", lambda argv, log: spawned.append(argv) or 4321)
+    monkeypatch.setattr(background, "_alive", lambda pid: False)
+    result = runner.invoke(app, MONITOR + ["--background"], input="y\n")
+    assert result.exit_code == 0, result.output
+    assert "[y/N]" in result.output  # ยังถามก่อนเหมือนเดิม
+    assert len(spawned) == 1 and "4321" in result.output
+    assert monitor_env["measured"] == []  # ไม่ได้วัดในหน้าต่างนี้

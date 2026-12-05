@@ -719,3 +719,11 @@ bufferbloat = ถนนโล่ง แต่พอมีรถบรรทุ�
 - **circular import:** monitor → tools → history → monitor วนกัน — รันทั้งชุดไม่เจอเพราะลำดับ import บังเอิญถูก แต่รัน dialog แยกแล้วพัง · แก้โดยย้าย `validate_label` ไป `validation.py` (ไฟล์ที่ไม่ import อะไรของ NTA) · ตรวจโดยรันทุกไฟล์เทสแยกกัน
 - dialog 07: วัดหอ → ขอให้สลับ (จบ turn) → วัด hotspot → compare · ตัวเลข 16.7 ms มาจาก tool → fact_check ผ่าน
 - dialog 08: ไม่อนุญาต bandwidth → ข้าม แล้ววัดแบบเบาแทน (ไม่ถามซ้ำ)
+### start_monitor + nta monitor --background (2026-12-07)
+- **concept:** nta monitor ธรรมดา = ยืนเฝ้าเอง (ปิดหน้าต่าง = หยุด) · start_monitor = จ้างยามเฝ้าแทน → เปิดโปรแกรมแยก (**background process**) รัน `python -m nta monitor ...` ต่อเอง
+- กฎข้อ 1: argv เป็น list ไม่มี shell · ใช้ `--label=ค่า` กัน label ที่ขึ้นต้นด้วย "-" ถูกอ่านเป็น option · ส่งค่าที่แปลงแล้ว (`600s`) ไม่ส่งข้อความดิบ
+- กฎข้อ 3 ตรวจ 2 ชั้น (ก่อนเปิด + โปรแกรมลูกตรวจซ้ำ) · กฎข้อ 7 ถามทุกครั้ง
+- **PID** = เลขประจำตัวโปรแกรมที่กำลังทำงาน → จดใน `data/monitor.json` · ทีละตัวเท่านั้น (2 ตัวแย่ง ping = เพี้ยน) · เช็ก cmdline ด้วยเพราะ PID ถูกนำกลับมาใช้ใหม่ได้
+- **path traversal:** ชื่อไฟล์ log มาจาก label → `../../x` ต้องไม่หลุดออกนอกโฟลเดอร์ → แทนตัวแปลกด้วย `_`
+- circular import รอบ 2: background ต้องใช้ monitor → import ในฟังก์ชันแทนหัวไฟล์
+- ทดสอบจริง (ใน scratchpad, ping 127.0.0.1): แม่เปิดลูกแล้วจบทันที → ลูกยังวัดต่อจนบันทึกได้ ✅

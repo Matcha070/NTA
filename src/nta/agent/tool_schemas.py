@@ -9,6 +9,7 @@
 """
 
 from nta.models import PLAN_STEPS_MAX, PLAN_STEPS_MIN
+from nta.monitor import EVERY_MIN_S, HOURS_MAX
 from nta.tools.connectivity.dns_check import RECORD_TYPES
 from nta.tools.connectivity.http import SCHEMES
 from nta.tools.history.snapshots import LIST_MAX
@@ -26,7 +27,7 @@ GROUPS: dict[str, tuple[str, ...]] = {
         "bandwidth_test", "bufferbloat_test",
     ),
     "nat": ("stun_nat_check", "public_ip_info"),
-    "history": ("run_test_suite", "list_snapshots", "compare_snapshots"),
+    "history": ("run_test_suite", "list_snapshots", "compare_snapshots", "start_monitor"),
 }
 
 # ---------- ชิ้นส่วน argument ที่ใช้ซ้ำ ----------
@@ -141,6 +142,15 @@ _ALL = [
     _tool("compare_snapshots", "Compare the latest saved measurements of two labels: numbers, "
           "which is better, and warnings when the comparison is unfair. Quote its numbers.",
           {"label_a": LABEL, "label_b": LABEL}, ("label_a", "label_b")),
+    _tool("start_monitor", "Measure latency/jitter/loss to a target every N minutes for M hours in "
+          "the background, to find bad times of day. Only one at a time; NTA asks the user to "
+          "confirm first.",
+          {"label": LABEL, "target": TARGET,
+           "every": {"type": "string", "pattern": r"^\d+[smh]$",
+                     "description": f"interval such as 10m or 1h (at least {EVERY_MIN_S // 60}m)"},
+           "hours": {"type": "number", "exclusiveMinimum": 0, "maximum": HOURS_MAX},
+           "duration": DURATION},
+          ("label", "target")),
 ]
 SCHEMAS: dict[str, dict] = {s["function"]["name"]: s for s in _ALL}
 

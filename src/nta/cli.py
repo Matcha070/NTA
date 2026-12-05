@@ -37,6 +37,7 @@ from nta.rules.engine import Diagnosis, quick_diagnose, slow_diagnose
 from nta.settings import Settings, SettingsError, load_settings
 from nta.store import MonitorSample, Store
 from nta.tools import TOOL_REGISTRY
+from nta.tools.history.background import launch
 from nta.tools.history.suite import run_test_suite
 from nta.tools.performance.latency import DEFAULT_DURATION_S
 from nta.validation import InvalidInput, validate_label, validate_target
@@ -222,6 +223,9 @@ def monitor_cmd(
         DEFAULT_DURATION_S, "--duration", "-d", help="แต่ละรอบวัดกี่วินาที (5–60)"
     ),
     yes: bool = typer.Option(False, "--yes", "-y", help="ยืนยันล่วงหน้า (ไม่ถาม y/N)"),
+    background: bool = typer.Option(
+        False, "--background", "-b", help="วัดเบื้องหลัง (ปิดหน้าต่างนี้ได้ · ทีละตัว)"
+    ),
 ) -> None:
     """วัด latency/jitter/loss ซ้ำทุก N นาที แล้วเก็บลง data/nta.sqlite3 — หาช่วงเวลาที่เน็ตแย่"""
     try:
@@ -245,6 +249,11 @@ def monitor_cmd(
         if reply.strip().lower() not in YES:
             console.print("[yellow]ไม่ได้เริ่ม monitor[/yellow] (ไม่ได้ยืนยัน)")
             raise typer.Exit(1)
+
+    if background:  # เปิดโปรแกรมแยกวัดต่อ ปิดหน้าต่างนี้ได้
+        result = launch(plan)
+        console.print(f"{ICON.get(result.status, '?')} {result.summary}", markup=False)
+        raise typer.Exit(0 if result.status == "pass" else 1)
 
     saved: list[MonitorSample] = []
 

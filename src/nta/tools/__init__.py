@@ -12,6 +12,7 @@ from nta.tools.connectivity.ping import ping_host
 from nta.tools.connectivity.tcp import tcp_port_check
 from nta.tools.connectivity.traceroute import traceroute
 from nta.tools.connectivity.wifi import wifi_info
+from nta.tools.history.background import start_monitor
 from nta.tools.history.snapshots import compare_snapshots, list_snapshots
 from nta.tools.history.suite import run_test_suite
 from nta.tools.nat.public_ip import public_ip_info
@@ -49,4 +50,5 @@ TOOL_REGISTRY: dict[str, Callable[..., ToolResult]] = {
     "run_test_suite": run_test_suite,  # ⚠️ เฉพาะ include_bandwidth=true
     "list_snapshots": list_snapshots,
     "compare_snapshots": compare_snapshots,
+    "start_monitor": start_monitor,  # ⚠️ ทำงานเบื้องหลังหลายชั่วโมง
 }
