@@ -133,6 +133,13 @@ def test_unverified_numbers_get_a_note(chat):
     assert "343.7" in out.output.split("ℹ️")[1]  # อยู่ในหมายเหตุ
 
 
+def test_leftover_chinese_gets_a_note(chat):
+    chat["replies"] = [say("มี 丢包"), say("ยังมี 丢包")]
+    out = runner.invoke(app, ["chat"], input="เน็ตกระตุก\n/exit\n")
+    assert "ภาษาอื่น" in out.output
+    assert "丢包" in out.output.split("ภาษาอื่น")[1]
+
+
 def test_no_note_when_numbers_check_out(chat):
     chat["replies"] = [say("ปิง 150 ms ถือว่าสูงสำหรับเกม")]
     out = runner.invoke(app, ["chat"], input="ปิงเกม 150\n/exit\n")

@@ -183,6 +183,7 @@ UNVERIFIED_NOTE = (
     "ℹ️ ตัวเลขที่ไม่พบในผลวัดของแชทนี้: {numbers} — ถ้าเป็นเกณฑ์/ตัวอย่างทั่วไปไม่เป็นไร "
     "แต่ถ้า AI บอกว่าเป็นผลวัด ให้ถือว่ายังไม่ได้ยืนยัน"
 )
+FOREIGN_NOTE = "ℹ️ คำตอบมีคำภาษาอื่นปนอยู่: {words} — AI ลองเขียนใหม่แล้วแต่ยังเหลือ (ข้อจำกัดของโมเดลเล็ก)"
 
 
 def make_session(settings: Settings) -> ChatSession:
@@ -273,6 +274,9 @@ def chat_cmd(
         console.print(Markdown(answer))
         if session.unverified:
             console.print(UNVERIFIED_NOTE.format(numbers=", ".join(session.unverified)),
+                          style="dim", markup=False)
+        if session.foreign:
+            console.print(FOREIGN_NOTE.format(words=", ".join(session.foreign)),
                           style="dim", markup=False)
     console.print("👋 แล้วพบกันใหม่")
 

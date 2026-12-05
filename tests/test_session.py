@@ -209,6 +209,44 @@ def test_still_empty_after_nudge_tells_the_user(ran):
     assert len(s.client.requests) == 2  # สะกิดครั้งเดียว ไม่วนไม่จบ
 
 
+# ---------- ภาษาจีนหลุด (เจอจริง: "丢包") ----------
+def test_chinese_answer_is_rewritten_once(ran):
+    s = session(say("ตอนนี้มี 丢包 ครับ"), say("ตอนนี้มี packet loss ครับ"))
+    assert s.ask("เน็ตกระตุก") == "ตอนนี้มี packet loss ครับ"
+    assert s.foreign == []
+    last = s.client.requests[-1]
+    assert not last.get("tools")
+    assert "丢包" in last["messages"][-1]["content"]  # บอกโมเดลว่าคำไหนผิด
+
+
+def test_still_chinese_after_rewrite_is_flagged(ran):
+    s = session(say("มี 丢包"), say("ยังมี 丢包 อยู่"))
+    assert s.ask("เน็ตกระตุก") == "ยังมี 丢包 อยู่"
+    assert s.foreign == ["丢包"]
+    assert len(s.client.requests) == 2  # เขียนใหม่ครั้งเดียว ไม่วน
+
+
+def test_empty_rewrite_keeps_the_first_answer(ran):
+    s = session(say("มี 丢包 2%"), say(""))
+    assert s.ask("เน็ตกระตุก") == "มี 丢包 2%"
+    assert s.foreign == ["丢包"]
+
+
+def test_thai_english_answer_is_not_rewritten(ran):
+    s = session(say("ping 47.6 ms ถือว่าดี ✅"))
+    s.ask("ปิงเป็นไง")
+    assert len(s.client.requests) == 1
+    assert s.foreign == []
+
+
+def test_numbers_are_checked_on_the_final_answer(monkeypatch):
+    avg_ping(monkeypatch)
+    s = session(call(("ping_host", {"target": "1.1.1.1"})), say("avg 47.6 丢包"),
+                say("avg 99.9 ms"))
+    s.ask("ping")
+    assert s.unverified == ["99.9"]  # ตรวจตัวเลขจากคำตอบที่ผู้ใช้เห็นจริง
+
+
 # ---------- หลายข้อความ / LLM ล่ม ----------
 def test_history_carries_over_between_messages():
     s = session(say("ช่วยสลับไปใช้ hotspot แล้วบอกผมนะครับ"), say("โอเค วัดต่อเลย"))

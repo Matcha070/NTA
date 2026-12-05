@@ -21,6 +21,7 @@ import openai
 from pydantic import ValidationError
 
 from nta.agent.fact_check import unverified_numbers
+from nta.agent.lang_check import foreign_words
 from nta.agent.tool_schemas import GROUPS, SCHEMAS, schemas_for
 from nta.confirm import confirm, needs_confirm
 from nta.models import InvestigationPlan
@@ -90,6 +91,10 @@ EMPTY_NOTE = (
     "Your last reply was empty. Do not call tools. Reply to the user now in Thai: "
     "what you found so far, or a short question if you need more information."
 )
+FOREIGN_NOTE = (
+    "Your reply contains non-Thai/English words: {words}. Do not call tools. "
+    "Rewrite the whole reply in Thai, keeping technical terms in English."
+)
 NO_ANSWER = (
     "AI ไม่ได้ให้คำตอบ (ตอบว่าง 2 ครั้ง) — ลองถามใหม่ด้วยคำอื่น "
     "หรือใช้ `nta check --summary` / `nta perf --summary` (ไม่ใช้ AI)"
@@ -156,6 +161,7 @@ class ChatSession:
         self.planned_this_turn = False
         self.groups: set[str] = {"core"}
         self.unverified: list[str] = []  # ตัวเลขในคำตอบล่าสุดที่หาไม่เจอในหลักฐาน
+        self.foreign: list[str] = []  # คำภาษาอื่นที่ยังเหลือในคำตอบล่าสุด (หลังขอให้เขียนใหม่แล้ว)
         self.messages: list[dict] = [{"role": "system", "content": SYSTEM_PROMPT}]
         # ตำแหน่งใน messages → ผลเต็มก่อนถูกย่อ (ใช้ตำแหน่ง เพราะ tool_call_id ซ้ำข้ามข้อความได้)
         self.full_results: dict[int, str] = {}
@@ -166,7 +172,7 @@ class ChatSession:
         """ประมวลผล 1 ข้อความของผู้ใช้ → คำตอบ (หรือคำถามกลับ) ของ agent"""
         self.turn_start = len(self.messages)
         self.messages.append({"role": "user", "content": user_text})
-        self.unverified = []
+        self.unverified, self.foreign = [], []
         self.planned_this_turn = False
         seen: Counter = Counter()
         calls = 0
@@ -191,25 +197,35 @@ class ChatSession:
             return LLM_DOWN.format(error=type(e).__name__)
 
     def _final(self, msg) -> str:
-        """คำตอบว่าง (เช่นมีแค่ <think>) → สะกิด 1 ครั้งแบบไม่มีเมนู tools · ยังว่าง → บอกผู้ใช้ตรงๆ"""
-        answer = self._finish(msg)
-        if answer:
-            return answer
-        self.messages.append({"role": "user", "content": EMPTY_NOTE})
+        """ด่านตรวจคำตอบสุดท้ายของ turn (แต่ละด่านสะกิดโมเดลได้ 1 ครั้ง แบบไม่มีเมนู tools)
+
+        1. ว่าง (เช่นมีแค่ <think>) → ขอให้ตอบ · ยังว่าง → บอกผู้ใช้ตรงๆ
+        2. มีภาษาจีน/ญี่ปุ่น/เกาหลี → ขอให้เขียนใหม่ · ยังมี → self.foreign ให้ UI ติดป้าย
+        3. ตัวเลขต้องมาจากผล tool / ผู้ใช้ (ตรวจกับคำตอบที่ผู้ใช้เห็นจริง)
+        """
+        answer = strip_think(msg.content)
+        if not answer:
+            answer = self._retry(EMPTY_NOTE) or NO_ANSWER
+        if words := foreign_words(answer):
+            answer = self._retry(FOREIGN_NOTE.format(words=", ".join(words))) or answer
+        self.foreign = foreign_words(answer)
+        self._check_numbers(answer)
+        return answer
+
+    def _retry(self, note: str) -> str:
+        self.messages.append({"role": "user", "content": note})
         msg = self._complete(None)
         self.messages.append(_assistant_entry(msg))
-        return self._finish(msg) or NO_ANSWER
+        return strip_think(msg.content)
 
-    def _finish(self, msg) -> str:
-        """คำตอบสุดท้ายของ turn + ตรวจว่าตัวเลขมาจากผล tool / ผู้ใช้จริง (ทั้งแชท ไม่ใช่แค่ turn นี้)"""
-        answer = strip_think(msg.content)
+    def _check_numbers(self, answer: str) -> None:
+        """ตัวเลขในคำตอบต้องมาจากผล tool / ผู้ใช้จริง (ทั้งแชท ไม่ใช่แค่ turn นี้)"""
         evidence = [
             self.full_results.get(i, m["content"])  # ผลเต็ม แม้ถูกย่อไปแล้ว
             for i, m in enumerate(self.messages)
             if m["role"] in ("tool", "user")
         ]
         self.unverified = unverified_numbers(answer, evidence)
-        return answer
 
     def _compact_if_needed(self, tools: list[dict] | None) -> None:
         """guardrail 5: ใกล้เต็ม context → ย่อผล tool ของข้อความก่อนๆ (ของ turn นี้เก็บไว้ครบ)"""
