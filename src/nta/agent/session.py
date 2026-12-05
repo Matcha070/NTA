@@ -55,7 +55,7 @@ What you can do in each reply:
 - Ask the user a short question when you need information (which game/server, which network, \
 when the problem happens). Asking ends your turn.
 - Investigate with tools. Start with the core tools; call enable_tools to unlock more groups: \
-connectivity, performance, nat. For anything needing 3+ tool calls, call report_plan first; \
+connectivity, performance, nat, history (saved measurements, monitors). For anything needing 3+ tool calls, call report_plan first; \
 call it again if results change your plan. When the investigation reaches a conclusion, \
 call show_report.
 - Ask the user to do something you cannot (switch Wi-Fi, move closer to the router, plug in a \
@@ -67,10 +67,14 @@ TCP port → HTTP/TLS. Stop at the first broken layer: that is the root cause.
 - Slow / high ping / lag: measure segment by segment (segment_latency): A Wi-Fi/LAN, B ISP, \
 C distance/server. Check wifi_info and network_usage early.
 - Games: check UDP/NAT with stun_nat_check when matchmaking or voice chat is a problem.
-- Comparing networks (e.g. dorm Wi-Fi vs phone hotspot): ask for the target if unknown, \
-run_test_suite with a label on the current network, ask the user to switch and end your turn, \
-then run_test_suite with another label and the same target, then compare_snapshots. Remind the \
-user to test from the same spot and close in time. Use list_snapshots to reuse saved results.
+- Comparing networks (e.g. dorm Wi-Fi vs phone hotspot): the tools are in the history group. \
+If the user says both are already measured, call compare_snapshots with those labels now. \
+Otherwise run_test_suite with a label for the current network (assume it is the first network \
+the user named; do not ask), ask the user to switch and end your turn; when they reply (e.g. \
+"พร้อม"), run_test_suite with the other label and the same target, then compare_snapshots. \
+Remind the user to test from the same spot and close in time. Use list_snapshots to reuse saved \
+results.
+- Bad times of day: start_monitor, then later get_monitor_results (history group).
 
 Rules:
 - When the user asks for one specific check (e.g. "ping 1.1.1.1"), run only the tool that \
@@ -97,6 +101,10 @@ rules of networks the user does not manage (dorm, work). Suggest legitimate opti
 a report for the network admin.
 """
 
+SWITCH_FIRST = (
+    "Skipped: '{done}' was already measured in this message, so the user is still on that "
+    "network. Ask the user to switch to '{label}' and end your turn; measure it after they reply."
+)
 EMPTY_NOTE = (
     "Your last reply was empty. Do not call tools. Reply to the user now in Thai: "
     "what you found so far, or a short question if you need more information."
@@ -179,6 +187,7 @@ class ChatSession:
         self.on_report: Callable[[Report], None] | None = None  # ให้ UI แสดงการ์ดสรุป
         self.report: Report | None = None  # รายงานล่าสุดของแชท (ให้ /save)
         self.reported_this_turn = False
+        self.suite_label: str | None = None  # label ที่ run_test_suite วัดไปแล้วใน turn นี้
         self.groups: set[str] = {"core"}
         self.unverified: list[str] = []  # ตัวเลขในคำตอบล่าสุดที่หาไม่เจอในหลักฐาน
         self.foreign: list[str] = []  # คำภาษาอื่นที่ยังเหลือในคำตอบล่าสุด (หลังขอให้เขียนใหม่แล้ว)
@@ -202,6 +211,7 @@ class ChatSession:
         self.messages.append({"role": "user", "content": user_text})
         self.unverified, self.foreign = [], []
         self.planned_this_turn = self.reported_this_turn = False
+        self.suite_label = None
         seen: Counter = Counter()
         calls = 0
         try:
@@ -315,6 +325,12 @@ class ChatSession:
         if seen[key] >= REPEAT_LIMIT:
             return self._reply(tc.id, "Already ran this with the same arguments. "
                                       "Use the earlier result.")
+        if name == "run_test_suite":  # 2 เครือข่ายใน turn เดียว = ผู้ใช้ยังไม่ได้สลับ → ผลเทียบหลอก
+            label = str(args.get("label", "")).strip()
+            if self.suite_label not in (None, label):
+                self._record_tool(name, args, "skipped", "รอผู้ใช้สลับเครือข่ายก่อน")
+                return self._reply(tc.id, SWITCH_FIRST.format(done=self.suite_label, label=label))
+            self.suite_label = label
         if needs_confirm(name, args) and not confirm(name, args, ask=self.ask_confirm):
             self._record_tool(name, args, "skipped", "ผู้ใช้ไม่อนุญาตให้วัด")
             return self._reply(tc.id, "User declined this test. Continue without it.")

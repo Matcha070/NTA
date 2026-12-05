@@ -540,7 +540,7 @@ Rules:
 - [ ] tools กลุ่ม `history`: `run_test_suite`, `list_snapshots`, `compare_snapshots` (ตาราง + "จุดต่างที่สำคัญ" + เตือนเทียบไม่แฟร์), `start_monitor`, `get_monitor_results` (ทำแล้ว: run_test_suite, list_snapshots, compare_snapshots ลงทะเบียนกลุ่ม `history` ให้ agent แล้ว + dialog 07/08 · start_monitor (เบื้องหลัง, ทีละตัว) · get_monitor_results (รายชั่วโมง + แย่สุด/ดีสุด) + dialog 09)
 - [ ] `nta monitor --label หอ --target <game-server> --every 10m --hours 8` (ทำงานเบื้องหลัง, ปลอดภัยตามกฎข้อ 3) และ `nta compare <label1> <label2>` ใช้ได้โดยไม่ต้องมี AI (ทำแล้ว: `nta monitor` แบบรันหน้าจอ / `--background` + `monitor.py` · `nta compare` + `compare.py` · `nta suite` = run_test_suite แบบไม่ใช้ AI)
 - [x] แสดงผล monitor เป็นกราฟใน terminal (latency/jitter รายชั่วโมง) — เช่น `plotext` หรือ sparkline ของ Rich (ทำจริง: `nta monitor-results <label>` กราฟแท่ง median รายชั่วโมง + sparkline ทุกรอบ เขียนเองไม่ลง library)
-- [ ] **Demo หลัก:** บทสนทนา "เน็ตหอ vs hotspot" แบบ Section 1 ทำได้จริงตั้งแต่ต้นจนจบ
+- [ ] **Demo หลัก:** บทสนทนา "เน็ตหอ vs hotspot" แบบ Section 1 ทำได้จริงตั้งแต่ต้นจนจบ (ลอง qwen3:8b กับข้อมูลสมมติแล้ว: เทียบตั้งแต่ศูนย์ ✅ หลังแก้ prompt + guardrail "ห้ามวัด 2 เครือข่ายใน turn เดียว" · ช่วงไหนแย่สุด ✅ · ขอ monitor แล้วไม่อนุญาต ✅ · **ยังค้าง:** "วัดไว้แล้ว เทียบเลย" โมเดลถามชื่อซ้ำ/บอกว่ากำลังเทียบแต่ไม่เรียก tool · ยังไม่ได้ลองบนเครือข่ายจริง 2 ที่)
 **เสร็จเมื่อ:** เทียบ 2 เครือข่ายจริงได้ และ monitor ข้ามคืนแล้วถาม agent ว่า "ช่วงไหนแย่สุด" ได้คำตอบที่อ้างตัวเลขจริง
 
 ### Phase 5 — Knowledge Base + Explain Mode + Report (1–2 วัน)

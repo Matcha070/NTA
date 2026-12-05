@@ -8,6 +8,7 @@ import openai
 import pytest
 
 from nta.agent.session import MAX_CALLS_PER_TURN, ChatSession
+from nta.agent.tool_schemas import GROUPS
 from nta.models import ToolResult
 from nta.settings import Settings
 from nta.tools import TOOL_REGISTRY
@@ -520,6 +521,40 @@ def test_system_prompt_has_the_lessons_from_real_runs():
     # eval "ping 1.1.1.1 หน่อย": เรียก tool เกินทุกรอบ + ลืมผล ping 1/4
     assert "run only the tool that answers it" in SYSTEM_PROMPT
     assert "Answer what the user asked first" in SYSTEM_PROMPT
+
+
+SUITE_DORM = ("run_test_suite", {"label": "หอ", "target": "example-game.test"})
+SUITE_HOTSPOT = ("run_test_suite", {"label": "hotspot", "target": "example-game.test"})
+HISTORY = ("enable_tools", {"groups": ["history"]})
+
+
+def test_second_network_waits_for_the_user_to_switch(ran):
+    """โมเดลจริง: ตอบ "พร้อม" แล้ววัดหอ+hotspot ติดกันใน turn เดียว = วัดเครือข่ายเดิม 2 ป้าย"""
+    s = session(call(HISTORY), call(SUITE_DORM), call(SUITE_HOTSPOT), say("สลับไป hotspot ก่อนนะครับ"))
+    s.ask("เทียบหอกับ hotspot")
+    assert [name for name, _ in ran] == ["run_test_suite"]
+    assert ran[0][1]["label"] == "หอ"
+    assert "switch" in tool_replies(s)[-1]
+    assert s.transcript[-2]["status"] == "skipped"  # ผู้ใช้เห็นว่าข้ามไป ไม่ใช่เงียบ
+
+
+def test_next_message_can_measure_the_other_network(ran):
+    s = session(call(HISTORY), call(SUITE_DORM), say("สลับแล้วพิมพ์ พร้อม"),
+                call(SUITE_HOTSPOT), say("เสร็จ"))
+    s.ask("เทียบหอกับ hotspot")
+    s.ask("พร้อม")
+    assert [kw["label"] for _, kw in ran] == ["หอ", "hotspot"]
+
+
+def test_system_prompt_names_every_tool_group():
+    """โมเดลจริง: prompt บอกแค่ 3 กลุ่ม → เทียบหอ/hotspot ไม่เคยเปิด history (ถามกลับวนแทน)"""
+    from nta.agent.session import SYSTEM_PROMPT
+
+    unlock = next(line for line in SYSTEM_PROMPT.splitlines() if "enable_tools" in line)
+    for group in GROUPS:
+        if group != "core":
+            assert group in unlock, group
+    assert "history group" in SYSTEM_PROMPT
 
 
 def test_real_client_points_at_ollama():
