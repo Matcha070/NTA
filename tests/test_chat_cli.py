@@ -158,6 +158,30 @@ def test_no_note_when_numbers_check_out(chat):
     assert "ℹ️" not in out.output
 
 
+@pytest.mark.parametrize(("command", "suffix"), [("/save", ".md"), ("/save share", "-share.md")])
+def test_save_writes_markdown(chat, monkeypatch, tmp_path, command, suffix):
+    monkeypatch.setattr(cli, "CHATS_DIR", tmp_path)
+    chat["replies"] = [say("สวัสดีครับ")]
+    out = runner.invoke(app, ["chat"], input=f"หวัดดี\n{command}\n/exit\n")
+    (path,) = tmp_path.iterdir()
+    assert path.name.endswith(suffix)
+    assert path.name in out.output.replace("\n", "")  # บอกผู้ใช้ว่าไฟล์อยู่ไหน
+    md = path.read_text(encoding="utf-8")
+    assert "**คุณ:** หวัดดี" in md and "**NTA:** สวัสดีครับ" in md
+
+
+def test_save_with_nothing_to_save(chat, monkeypatch, tmp_path):
+    monkeypatch.setattr(cli, "CHATS_DIR", tmp_path)
+    out = runner.invoke(app, ["chat"], input="/save\n/exit\n")
+    assert "ยังไม่มี" in out.output
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_help_mentions_save(chat):
+    out = runner.invoke(app, ["chat"], input="/help\n/exit\n")
+    assert "/save" in out.output
+
+
 def test_ctrl_c_cancels_only_that_question(chat):
     chat["replies"] = [KeyboardInterrupt(), say("ตอบคำถามใหม่")]
     out = runner.invoke(app, ["chat"], input="คำถามแรก\nคำถามใหม่\n/exit\n")
@@ -166,3 +190,5 @@ def test_ctrl_c_cancels_only_that_question(chat):
     assert "ตอบคำถามใหม่" in out.output
     roles = [m["role"] for m in chat["sessions"][0].messages]
     assert roles == ["system", "user", "assistant"]  # คำถามที่ยกเลิกถูกตัดออกจากความจำ
+    texts = [e.get("text") for e in chat["sessions"][0].transcript]
+    assert texts == ["คำถามใหม่", "ตอบคำถามใหม่"]  # และจากบันทึกที่ /save ด้วย

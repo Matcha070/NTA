@@ -176,10 +176,18 @@ class ChatSession:
         # ตำแหน่งใน messages → ผลเต็มก่อนถูกย่อ (ใช้ตำแหน่ง เพราะ tool_call_id ซ้ำข้ามข้อความได้)
         self.full_results: dict[int, str] = {}
         self.turn_start = 0  # index ของข้อความผู้ใช้ใน turn นี้ — ผลก่อนหน้านี้ย่อได้
+        # สิ่งที่ผู้ใช้เห็นจริงตามลำดับ (คำถาม/แผน/tool/การ์ด/คำตอบ) — ไม่รวมข้อความสะกิดภายใน
+        self.transcript: list[dict] = []
 
     # ---------- 1 ข้อความของผู้ใช้ = 1 turn ----------
     def ask(self, user_text: str) -> str:
         """ประมวลผล 1 ข้อความของผู้ใช้ → คำตอบ (หรือคำถามกลับ) ของ agent"""
+        self.transcript.append({"kind": "user", "text": user_text})
+        answer = self._turn(user_text)
+        self.transcript.append({"kind": "nta", "text": answer})
+        return answer
+
+    def _turn(self, user_text: str) -> str:
         self.turn_start = len(self.messages)
         self.messages.append({"role": "user", "content": user_text})
         self.unverified, self.foreign = [], []
@@ -298,6 +306,7 @@ class ChatSession:
             return self._reply(tc.id, "Already ran this with the same arguments. "
                                       "Use the earlier result.")
         if needs_confirm(name) and not confirm(name, args, ask=self.ask_confirm):
+            self._record_tool(name, args, "skipped", "ผู้ใช้ไม่อนุญาตให้วัด")
             return self._reply(tc.id, "User declined this test. Continue without it.")
 
         if self.on_tool:
@@ -305,8 +314,15 @@ class ChatSession:
         try:
             result = TOOL_REGISTRY[name](**args)  # tool + validation.py ตรวจค่าเองอีกชั้น
         except Exception as e:  # noqa: BLE001 — ตั้งใจ: tool พังแบบไหนก็ต้องไม่ทำให้แชทล่ม
+            self._record_tool(name, args, "error", f"{type(e).__name__}: {e}")
             return self._reply(tc.id, f"ERROR: {name} failed: {type(e).__name__}: {e}")
+        self._record_tool(name, args, result.status, result.summary, result.data)
         self._reply(tc.id, result.model_dump_json(exclude={"raw", "duration_ms"}))
+
+    def _record_tool(self, name: str, args: dict, status: str, summary: str,
+                     data: dict | None = None) -> None:
+        self.transcript.append({"kind": "tool", "name": name, "args": args, "status": status,
+                                "summary": summary, "data": data or {}})
 
     def _plan(self, args: dict) -> str:
         """report_plan: ตรวจแบบฟอร์มด้วย pydantic → แสดงผู้ใช้ · ผิด = ส่ง error ให้โมเดลแก้"""
@@ -318,6 +334,7 @@ class ChatSession:
             plan = InvestigationPlan(understood_as=args.get("understood_as"), steps=steps)
         except ValidationError as e:
             return f"ERROR: invalid plan — {_problems(e)}. Fix and call report_plan again."
+        self.transcript.append({"kind": "plan", "plan": plan, "revised": self.planned_this_turn})
         if self.on_plan:
             self.on_plan(plan, self.planned_this_turn)
         self.planned_this_turn = True
@@ -339,6 +356,7 @@ class ChatSession:
                     "again.")
         self.report = report
         self.reported_this_turn = True
+        self.transcript.append({"kind": "report", "report": report})
         if self.on_report:
             self.on_report(report)
         return ("Report shown to the user. Now end with 1-2 short sentences in Thai; "

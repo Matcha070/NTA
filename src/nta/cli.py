@@ -5,6 +5,7 @@
 
 import inspect
 from dataclasses import replace
+from pathlib import Path
 
 import typer
 from rich.console import Console
@@ -17,6 +18,7 @@ from nta.agent.session import ChatSession
 from nta.check import DEFAULT_TARGET, run_check, tally
 from nta.confirm import confirm, needs_confirm
 from nta.explain import EXPLAIN
+from nta.export import save_chat
 from nta.perf import DEFAULT_PERF_S, run_perf
 from nta.report import (
     render_check,
@@ -184,8 +186,10 @@ def tool_cmd(
 # ---------- nta chat: หน้าร้านของ agent ----------
 CHAT_HELP = (
     "คำสั่ง: /help ดูคำสั่ง · /reset เริ่มบทสนทนาใหม่ · /model <ชื่อ> เปลี่ยนโมเดล · /exit ออก\n"
+    "/save บันทึกแชทเป็น Markdown (ฉบับเต็ม) · /save share ฉบับแชร์ได้ (บัง IP / ชื่อ Wi-Fi)\n"
     "Ctrl+C ระหว่าง AI คิด = ยกเลิกคำถามนั้น"
 )
+CHATS_DIR = Path("data/chats")  # data/ อยู่ใน .gitignore
 UNVERIFIED_NOTE = (
     "ℹ️ ตัวเลขที่ไม่พบในผลวัดของแชทนี้: {numbers} — ถ้าเป็นเกณฑ์/ตัวอย่างทั่วไปไม่เป็นไร "
     "แต่ถ้า AI บอกว่าเป็นผลวัด ให้ถือว่ายังไม่ได้ยืนยัน"
@@ -211,6 +215,16 @@ def _new_session(settings: Settings) -> ChatSession:
     return session
 
 
+def _save(session: ChatSession, share: bool) -> None:
+    if not session.transcript:
+        console.print("ยังไม่มีบทสนทนาให้บันทึก")
+        return
+    path = save_chat(session.transcript, session.settings.model, CHATS_DIR, share=share)
+    console.print(f"💾 บันทึกแล้ว: {escape(str(path))}")
+    if not share:
+        console.print("[dim]ฉบับเต็มมี IP / ชื่อ Wi-Fi จริง — จะแชร์ให้คนอื่นใช้ /save share[/dim]")
+
+
 def _chat_command(text: str, session: ChatSession) -> ChatSession | None:
     """คำสั่ง /... → session ที่ใช้ต่อ (None = ออก)"""
     command, _, arg = text.partition(" ")
@@ -229,6 +243,8 @@ def _chat_command(text: str, session: ChatSession) -> ChatSession | None:
             console.print(f"✅ {escape(health.message)}")
         else:
             console.print(f"[red]❌ {escape(health.message)}[/red]")
+    elif command == "/save" and arg.strip() in ("", "share"):
+        _save(session, share=arg.strip() == "share")
     else:
         console.print(f"ไม่รู้จักคำสั่ง {escape(text)} — พิมพ์ /help")
     return session
@@ -270,12 +286,13 @@ def chat_cmd(
                 break
             continue
 
-        before = len(session.messages)
+        before, seen = len(session.messages), len(session.transcript)
         console.print("[dim]🤔 กำลังคิด… (โมเดลบนเครื่องอาจใช้เวลาหลายสิบวินาที)[/dim]")
         try:
             answer = session.ask(text)
         except KeyboardInterrupt:
             del session.messages[before:]  # ตัดคำถามที่ค้างครึ่งทาง ไม่งั้นรอบหน้า API งง
+            del session.transcript[seen:]  # และไม่ให้ไปโผล่ในไฟล์ /save
             console.print("[yellow]ยกเลิกคำถามนี้แล้ว[/yellow]")
             continue
         console.print("[bold green]NTA ›[/bold green]")

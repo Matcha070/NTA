@@ -414,6 +414,38 @@ def test_numbers_in_the_report_are_checked(monkeypatch):
     assert s.unverified == []  # รายงานเก่าไม่ถูกตรวจซ้ำทุกข้อความ
 
 
+# ---------- transcript: สิ่งที่ผู้ใช้เห็นจริง (ให้ /save) ----------
+def kinds(s):
+    return [e["kind"] for e in s.transcript]
+
+
+def test_transcript_records_what_the_user_saw(monkeypatch):
+    avg_ping(monkeypatch)
+    s = session(call(("report_plan", PLAN)), call(("ping_host", {"target": "1.1.1.1"})),
+                call(("show_report", REPORT)), say("ดูการ์ดด้านบน"))
+    s.ask("เน็ตช้า")
+    assert kinds(s) == ["user", "plan", "tool", "report", "nta"]
+    tool = s.transcript[2]
+    assert (tool["name"], tool["args"], tool["status"], tool["summary"]) == (
+        "ping_host", {"target": "1.1.1.1"}, "pass", "avg 47.6 ms")
+    assert tool["data"] == {"avg_ms": 47.6}  # เก็บไว้หาข้อมูลส่วนตัว (เช่น SSID) ตอนบัง
+    assert s.transcript[-1]["text"] == "ดูการ์ดด้านบน"
+
+
+def test_declined_tool_is_recorded_as_skipped(ran):
+    s = session(call(("enable_tools", {"groups": ["performance"]})),
+                call(("bandwidth_test", {})), say("ไม่ได้วัด"), answers=["n"])
+    s.ask("วัดความเร็ว")
+    assert kinds(s) == ["user", "tool", "nta"]  # enable_tools ไม่ใช่สิ่งที่ผู้ใช้สนใจ
+    assert s.transcript[1]["status"] == "skipped"
+
+
+def test_internal_nudges_are_not_in_the_transcript(ran):
+    s = session(say("มี 丢包"), say("มี packet loss"))
+    s.ask("เน็ตกระตุก")
+    assert [e.get("text") for e in s.transcript] == ["เน็ตกระตุก", "มี packet loss"]
+
+
 # ---------- บีบ context (guardrail 5) ----------
 @pytest.fixture
 def big_ping(monkeypatch):
