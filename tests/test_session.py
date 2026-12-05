@@ -340,6 +340,80 @@ def test_plan_without_a_screen_does_not_crash(ran):
     assert s.ask("เน็ตช้า") == "ok"
 
 
+# ---------- show_report: การ์ดสรุป ----------
+REPORT = {
+    "title": "เน็ตช้าเพราะ Wi-Fi",
+    "findings": ["ping ไป 1.1.1.1 avg 47.6 ms"],
+    "likely_cause": "สัญญาณ Wi-Fi อ่อน",
+    "confidence": "medium",
+    "recommendations": ["ขยับเข้าใกล้ router", "ลองต่อสาย LAN"],
+    "beginner_explanation": "สัญญาณอ่อนทำให้ข้อมูลต้องส่งซ้ำ",
+}
+
+
+def reported(s):
+    shown = []
+    s.on_report = shown.append
+    return shown
+
+
+def test_report_is_shown_and_kept(monkeypatch):
+    avg_ping(monkeypatch)
+    s = session(call(("ping_host", {"target": "1.1.1.1"})), call(("show_report", REPORT)),
+                say("สรุปอยู่ในการ์ดด้านบนครับ"))
+    shown = reported(s)
+    s.ask("เน็ตช้า")
+    (report,) = shown
+    assert report.title == "เน็ตช้าเพราะ Wi-Fi" and report.confidence == "medium"
+    assert s.report is report  # เก็บไว้ให้ /save
+    assert "do not repeat" in tool_replies(s)[-1]  # ไม่ให้โมเดลพิมพ์ซ้ำยาวๆ
+    assert s.unverified == []
+
+
+@pytest.mark.parametrize(("bad", "field"), [
+    ({**REPORT, "confidence": "very high"}, "confidence"),
+    ({k: v for k, v in REPORT.items() if k != "title"}, "title"),
+    ({**REPORT, "findings": []}, "findings"),
+    ({**REPORT, "recommendations": "ต่อสาย"}, "recommendations"),
+])
+def test_bad_report_goes_back_to_the_model(ran, bad, field):
+    s = session(call(("show_report", bad)), say("ok"))
+    shown = reported(s)
+    s.ask("เน็ตช้า")
+    assert shown == [] and s.report is None
+    reply = tool_replies(s)[0]
+    assert reply.startswith("ERROR: invalid report") and field in reply
+
+
+def test_report_with_chinese_goes_back_to_the_model(ran):
+    s = session(call(("show_report", {**REPORT, "likely_cause": "丢包 สูง"})), say("ok"))
+    shown = reported(s)
+    s.ask("เน็ตช้า")
+    assert shown == []
+    assert "丢包" in tool_replies(s)[0]
+
+
+def test_tool_names_in_the_report_go_back_to_the_model(ran):
+    """เจอจริงกับ qwen3:8b: "ควรทำ: ตรวจ NAT ด้วย stun_nat_check" — ผู้ใช้ทำตามไม่ได้"""
+    bad = {**REPORT, "recommendations": ["ตรวจ NAT ด้วย stun_nat_check"]}
+    s = session(call(("show_report", bad)), say("ok"))
+    shown = reported(s)
+    s.ask("เน็ตช้า")
+    assert shown == []
+    assert "stun_nat_check" in tool_replies(s)[0]
+
+
+def test_numbers_in_the_report_are_checked(monkeypatch):
+    avg_ping(monkeypatch)
+    made_up = {**REPORT, "findings": ["avg 47.6 ms", "jitter 343.7 ms"]}
+    s = session(call(("ping_host", {"target": "1.1.1.1"})), call(("show_report", made_up)),
+                say("ดูการ์ดด้านบน"), say("ได้เลย"))
+    s.ask("เน็ตช้า")
+    assert s.unverified == ["343.7"]  # คำตอบสั้นไม่มีตัวเลข แต่รายงานมี
+    s.ask("ขอบคุณ")
+    assert s.unverified == []  # รายงานเก่าไม่ถูกตรวจซ้ำทุกข้อความ
+
+
 # ---------- บีบ context (guardrail 5) ----------
 @pytest.fixture
 def big_ping(monkeypatch):

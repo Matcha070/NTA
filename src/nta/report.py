@@ -4,10 +4,11 @@ import json
 
 from rich.console import Console
 from rich.markup import escape
+from rich.panel import Panel
 from rich.table import Table
 
 from nta.check import CheckStep, tally
-from nta.models import InvestigationPlan, ToolResult
+from nta.models import InvestigationPlan, Report, ToolResult
 from nta.perf import perf_verdict, segment_rows
 from nta.rules.engine import Diagnosis
 
@@ -30,6 +31,21 @@ def render_plan(plan: InvestigationPlan, revised: bool, console: Console) -> Non
     console.print(f"[bold]{head}:[/bold] {escape(plan.understood_as)}")
     for st in plan.steps:
         console.print(f"   {st.step}. [cyan]{escape(st.action)}[/cyan] — {escape(st.purpose)}")
+
+
+CONFIDENCE = {"low": "ต่ำ", "medium": "ปานกลาง", "high": "สูง"}
+
+
+def render_report(report: Report, console: Console) -> None:
+    """การ์ดสรุปของ agent (show_report): ผลที่พบ → ต้นเหตุ → ควรทำ → อธิบายแบบง่าย"""
+    lines = ["[bold]ผลที่พบ[/bold]", *(f"  • {escape(f)}" for f in report.findings)]
+    if report.likely_cause:
+        lines.append(f"[bold]ต้นเหตุที่น่าจะเป็น:[/bold] {escape(report.likely_cause)}")
+    lines.append(f"[bold]ความมั่นใจ:[/bold] {CONFIDENCE[report.confidence]}")
+    lines += ["[bold]ควรทำ[/bold]",
+              *(f"  {i}. {escape(r)}" for i, r in enumerate(report.recommendations, 1))]
+    lines.append(f"[bold]อธิบายแบบง่าย:[/bold] {escape(report.beginner_explanation)}")
+    console.print(Panel("\n".join(lines), title=f"🧾 {escape(report.title)}", expand=False))
 
 
 def render_check(steps: list[CheckStep], target: str, console: Console) -> None:

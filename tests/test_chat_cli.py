@@ -126,6 +126,18 @@ def test_plan_and_revision_are_shown(chat, ran):
     assert "⚙️ report_plan" not in out.output  # แสดงเป็นแผน ไม่ใช่บรรทัด tool
 
 
+def test_report_card_is_shown(chat, ran):
+    report = {"title": "เน็ตช้าเพราะ [Wi-Fi]", "findings": ["สัญญาณ -80 dBm"],
+              "likely_cause": "อยู่ไกล router", "confidence": "high",
+              "recommendations": ["ขยับเข้าใกล้ router"], "beginner_explanation": "ยิ่งไกลยิ่งอ่อน"}
+    chat["replies"] = [call(("show_report", report)), say("ดูการ์ดด้านบนครับ")]
+    out = runner.invoke(app, ["chat"], input="เน็ตช้า\n/exit\n")
+    for text in ("[Wi-Fi]", "สัญญาณ -80 dBm", "อยู่ไกล router", "ขยับเข้าใกล้ router",
+                 "ยิ่งไกลยิ่งอ่อน", "สูง"):
+        assert text in out.output
+    assert "⚙️ show_report" not in out.output
+
+
 def test_unverified_numbers_get_a_note(chat):
     chat["replies"] = [say("jitter ของคุณ 343.7 ms")]
     out = runner.invoke(app, ["chat"], input="jitter เท่าไร\n/exit\n")

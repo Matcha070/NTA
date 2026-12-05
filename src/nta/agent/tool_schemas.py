@@ -17,7 +17,7 @@ from nta.validation import HOPS_MAX, MONITOR_MAX_S, MONITOR_MIN_S, PING_COUNT_MA
 GROUPS: dict[str, tuple[str, ...]] = {
     "core": (
         "get_interfaces", "get_default_gateway", "wifi_info", "ping_host", "dns_lookup",
-        "enable_tools", "report_plan",
+        "enable_tools", "report_plan", "show_report",
     ),
     "connectivity": ("captive_portal_check", "tcp_port_check", "http_check", "traceroute"),
     "performance": (
@@ -79,6 +79,17 @@ _ALL = [
                                               "purpose": {"type": "string"}},
                                "required": ["action", "purpose"]}}},
           ("understood_as", "steps")),
+    _tool("show_report", "When the investigation reaches a conclusion, show the user a summary "
+          "card. Write in Thai; every number must come from tool results.",
+          {"title": {"type": "string"},
+           "findings": {"type": "array", "minItems": 1, "items": {"type": "string"},
+                        "description": "what the tools showed, with real numbers"},
+           "likely_cause": {"type": "string", "description": "omit if unclear"},
+           "confidence": {"type": "string", "enum": ["low", "medium", "high"]},
+           "recommendations": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+           "beginner_explanation": {"type": "string",
+                                    "description": "2-3 simple sentences for a beginner"}},
+          ("title", "findings", "confidence", "recommendations", "beginner_explanation")),
     # ---------- connectivity ----------
     _tool("captive_portal_check", "Check whether this network needs a login page "
           "(hotel/dorm/cafe Wi-Fi)."),

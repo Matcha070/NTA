@@ -18,7 +18,14 @@ from nta.check import DEFAULT_TARGET, run_check, tally
 from nta.confirm import confirm, needs_confirm
 from nta.explain import EXPLAIN
 from nta.perf import DEFAULT_PERF_S, run_perf
-from nta.report import render_check, render_diagnosis, render_perf, render_plan, render_result
+from nta.report import (
+    render_check,
+    render_diagnosis,
+    render_perf,
+    render_plan,
+    render_report,
+    render_result,
+)
 from nta.rules.engine import Diagnosis, quick_diagnose, slow_diagnose
 from nta.settings import Settings, SettingsError, load_settings
 from nta.tools import TOOL_REGISTRY
@@ -200,6 +207,7 @@ def _new_session(settings: Settings) -> ChatSession:
     session = make_session(settings)
     session.on_tool = _show_tool
     session.on_plan = lambda plan, revised: render_plan(plan, revised, console)
+    session.on_report = lambda report: render_report(report, console)
     return session
 
 

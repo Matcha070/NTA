@@ -57,8 +57,14 @@ class Report(BaseModel):
     """ใช้เมื่อการตรวจได้ข้อสรุป"""
 
     title: str
-    findings: list[str]  # อ้างผลจาก tool จริงเท่านั้น
+    findings: list[str] = Field(min_length=1)  # อ้างผลจาก tool จริงเท่านั้น
     likely_cause: str | None = None
     confidence: Literal["low", "medium", "high"]
-    recommendations: list[str]
+    recommendations: list[str] = Field(min_length=1)
     beginner_explanation: str
+
+    def text(self) -> str:
+        """ข้อความทั้งหมดในรายงาน — ให้ lang_check / fact_check ตรวจทีเดียว"""
+        parts = [self.title, *self.findings, self.likely_cause or "", *self.recommendations,
+                 self.beginner_explanation]
+        return "\n".join(parts)

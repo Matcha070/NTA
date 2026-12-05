@@ -9,7 +9,8 @@
 - บีบ context: ก่อนส่งแต่ละรอบ ถ้าประมาณแล้วเกิน 70% ของ context → ผล tool ของข้อความก่อนๆ
   เหลือบรรทัดเดียว (tool: status — summary) ส่วนผลเต็มเก็บใน self.full_results ให้ fact_check
 - report_plan = แบบฟอร์ม (structured output): pydantic ตรวจ → UI แสดง 📋 / 🔄; ผิด → ส่ง error ให้แก้
-- ยังไม่มี (รอบถัดไป): show_report / lookup_concept
+- show_report = การ์ดสรุป: pydantic + lang_check ก่อนแสดง, ตัวเลขในรายงานเข้า fact_check ด้วย
+- ยังไม่มี (รอบถัดไป): lookup_concept
 """
 
 import json
@@ -24,7 +25,7 @@ from nta.agent.fact_check import unverified_numbers
 from nta.agent.lang_check import foreign_words
 from nta.agent.tool_schemas import GROUPS, SCHEMAS, schemas_for
 from nta.confirm import confirm, needs_confirm
-from nta.models import InvestigationPlan
+from nta.models import InvestigationPlan, Report
 from nta.settings import Settings
 from nta.tools import TOOL_REGISTRY
 
@@ -55,7 +56,8 @@ What you can do in each reply:
 when the problem happens). Asking ends your turn.
 - Investigate with tools. Start with the core tools; call enable_tools to unlock more groups: \
 connectivity, performance, nat. For anything needing 3+ tool calls, call report_plan first; \
-call it again if results change your plan.
+call it again if results change your plan. When the investigation reaches a conclusion, \
+call show_report.
 - Ask the user to do something you cannot (switch Wi-Fi, move closer to the router, plug in a \
 cable), then end your turn and continue when they reply.
 
@@ -127,6 +129,11 @@ def compact_line(content: str) -> str:
     return f"{COMPACTED} {result['tool']}: {result.get('status')} — {result.get('summary', '')}"
 
 
+def _problems(e: ValidationError) -> str:
+    """error ของ pydantic → บรรทัดสั้นๆ บอกช่องที่ผิด ให้โมเดลแก้ได้ตรงจุด"""
+    return "; ".join(f"{'.'.join(map(str, err['loc']))}: {err['msg']}" for err in e.errors())
+
+
 def _assistant_entry(msg) -> dict:
     """แปลงข้อความของโมเดลเป็น dict สำหรับเก็บในประวัติ (เขียนเองชัดๆ ไม่พึ่งรูปแบบภายในของ SDK)"""
     entry: dict = {"role": "assistant", "content": msg.content or ""}
@@ -159,6 +166,9 @@ class ChatSession:
         # ให้ UI แสดง 📋 แผน (revised=True → 🔄 ปรับแผน ใน turn เดียวกัน)
         self.on_plan: Callable[[InvestigationPlan, bool], None] | None = None
         self.planned_this_turn = False
+        self.on_report: Callable[[Report], None] | None = None  # ให้ UI แสดงการ์ดสรุป
+        self.report: Report | None = None  # รายงานล่าสุดของแชท (ให้ /save)
+        self.reported_this_turn = False
         self.groups: set[str] = {"core"}
         self.unverified: list[str] = []  # ตัวเลขในคำตอบล่าสุดที่หาไม่เจอในหลักฐาน
         self.foreign: list[str] = []  # คำภาษาอื่นที่ยังเหลือในคำตอบล่าสุด (หลังขอให้เขียนใหม่แล้ว)
@@ -173,7 +183,7 @@ class ChatSession:
         self.turn_start = len(self.messages)
         self.messages.append({"role": "user", "content": user_text})
         self.unverified, self.foreign = [], []
-        self.planned_this_turn = False
+        self.planned_this_turn = self.reported_this_turn = False
         seen: Counter = Counter()
         calls = 0
         try:
@@ -225,6 +235,8 @@ class ChatSession:
             for i, m in enumerate(self.messages)
             if m["role"] in ("tool", "user")
         ]
+        if self.reported_this_turn and self.report:  # รายงานคือสิ่งที่ผู้ใช้จะเอาไปแจ้งต่อ
+            answer = f"{answer}\n{self.report.text()}"
         self.unverified = unverified_numbers(answer, evidence)
 
     def _compact_if_needed(self, tools: list[dict] | None) -> None:
@@ -267,6 +279,8 @@ class ChatSession:
             )
         if name == "report_plan":
             return self._reply(tc.id, self._plan(args))
+        if name == "show_report":
+            return self._reply(tc.id, self._report(args))
         if name not in TOOL_REGISTRY:  # allowlist
             return self._reply(tc.id, f"ERROR: unknown tool '{name}'. Use only the listed tools.")
         group = GROUP_OF[name]
@@ -303,14 +317,32 @@ class ChatSession:
         try:
             plan = InvestigationPlan(understood_as=args.get("understood_as"), steps=steps)
         except ValidationError as e:
-            problems = "; ".join(
-                f"{'.'.join(map(str, err['loc']))}: {err['msg']}" for err in e.errors()
-            )
-            return f"ERROR: invalid plan — {problems}. Fix and call report_plan again."
+            return f"ERROR: invalid plan — {_problems(e)}. Fix and call report_plan again."
         if self.on_plan:
             self.on_plan(plan, self.planned_this_turn)
         self.planned_this_turn = True
         return "Plan shown to the user. Now carry out step 1 with the tools."
+
+    def _report(self, args: dict) -> str:
+        """show_report: pydantic + lang_check ก่อนแสดง · ตัวเลขตรวจตอนจบ turn พร้อมคำตอบ"""
+        try:
+            report = Report.model_validate(args)
+        except ValidationError as e:
+            return f"ERROR: invalid report — {_problems(e)}. Fix and call show_report again."
+        if words := foreign_words(report.text()):
+            return (f"ERROR: the report contains non-Thai/English words: {', '.join(words)}. "
+                    "Rewrite them in Thai and call show_report again.")
+        text = report.text()
+        if tools := [n for n in SCHEMAS if n in text]:  # ชื่อ tool = ผู้ใช้ทำตามไม่ได้
+            return (f"ERROR: the report mentions tool names: {', '.join(tools)}. The user cannot "
+                    "run them. Describe what to check or do in plain Thai and call show_report "
+                    "again.")
+        self.report = report
+        self.reported_this_turn = True
+        if self.on_report:
+            self.on_report(report)
+        return ("Report shown to the user. Now end with 1-2 short sentences in Thai; "
+                "do not repeat the report.")
 
     def _reply(self, call_id: str, content: str) -> None:
         self.messages.append({"role": "tool", "tool_call_id": call_id, "content": content})

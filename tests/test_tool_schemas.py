@@ -8,7 +8,7 @@ from nta.agent.tool_schemas import GROUPS, SCHEMAS, schemas_for
 from nta.confirm import CONFIRM_TOOLS
 from nta.tools import TOOL_REGISTRY
 
-CONTROL = {"enable_tools", "report_plan"}  # tool ฝั่ง agent (ไม่ได้อยู่ใน TOOL_REGISTRY)
+CONTROL = {"enable_tools", "report_plan", "show_report"}  # tool ฝั่ง agent (ไม่ได้อยู่ใน TOOL_REGISTRY)
 
 
 def names(schemas):
@@ -85,6 +85,16 @@ def test_report_plan_is_a_core_form_without_step_numbers():
     step = params["properties"]["steps"]["items"]
     assert set(step["properties"]) == {"action", "purpose"}  # เลขข้อ โค้ดเติมเอง
     assert params["properties"]["steps"]["minItems"] == 2
+
+
+def test_show_report_matches_the_report_model():
+    from nta.models import Report
+
+    assert "show_report" in GROUPS["core"]
+    params = SCHEMAS["show_report"]["function"]["parameters"]
+    assert set(params["properties"]) == set(Report.model_fields)
+    assert params["properties"]["confidence"]["enum"] == ["low", "medium", "high"]
+    assert "likely_cause" not in params["required"]  # ยังสรุปต้นเหตุไม่ได้ก็ส่งรายงานได้
 
 
 def test_enable_tools_lists_the_other_groups():
