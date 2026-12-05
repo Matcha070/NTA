@@ -223,3 +223,50 @@ def test_compare_unknown_label_lists_what_exists(compare_db):
 
 def test_compare_same_label_is_rejected(compare_db):
     assert runner.invoke(app, ["compare", "หอ", "หอ"]).exit_code == 2
+
+
+# ---------- nta suite (tool ปลอม · store ไฟล์ชั่วคราว) ----------
+@pytest.fixture
+def suite_env(monkeypatch, tmp_path):
+    from test_suite import fake_tools
+
+    from nta import cli
+    from nta.store import Store
+
+    db = tmp_path / "nta.sqlite3"
+    monkeypatch.setattr(cli, "open_store", lambda: Store(db))
+    return {"calls": fake_tools(monkeypatch), "db": db, "set_signal": lambda pct: fake_tools(
+        monkeypatch, signal=pct)}
+
+
+def test_suite_runs_and_saves(suite_env):
+    from nta.store import Store
+
+    result = runner.invoke(app, ["suite", "--label", "หอ", "example-game.test"])
+    assert result.exit_code == 0, result.output
+    assert "บันทึกผลวัด 'หอ'" in result.output
+    assert "traceroute" in result.output  # แสดงผลทีละ tool
+    assert Store(suite_env["db"]).latest_snapshot("หอ").target == "example-game.test"
+
+
+def test_suite_bandwidth_needs_yes(suite_env):
+    result = runner.invoke(app, ["suite", "--label", "หอ", "--bandwidth"], input="n\n")
+    assert result.exit_code == 1
+    assert "MB" in result.output and "[y/N]" in result.output
+    assert suite_env["calls"] == []
+
+
+def test_suite_bad_label_is_rejected(suite_env):
+    assert runner.invoke(app, ["suite", "--label", "", "example-game.test"]).exit_code == 2
+    assert suite_env["calls"] == []
+
+
+def test_suite_then_compare_end_to_end(suite_env):
+    """ผู้ใช้จริง: วัดที่หอ → สลับเครือข่าย → วัดอีกที่ → เทียบ (ไม่ใช้ AI เลย)"""
+    assert runner.invoke(app, ["suite", "-l", "หอ", "example-game.test"]).exit_code == 0
+    suite_env["set_signal"](40)  # อีกที่สัญญาณแย่กว่า
+    assert runner.invoke(app, ["suite", "-l", "hotspot", "example-game.test"]).exit_code == 0
+    result = runner.invoke(app, ["compare", "หอ", "hotspot"])
+    assert result.exit_code == 0, result.output
+    assert "สัญญาณ Wi-Fi: หอ ดีกว่า (80 vs 40 %" in result.output
+    assert "Wi-Fi เดียวกันแต่สัญญาณต่างกัน 40%" in result.output  # fake ใช้ SSID เดียวกัน

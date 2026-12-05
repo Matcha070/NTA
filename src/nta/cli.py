@@ -1,6 +1,6 @@
 """จุดเข้าใช้งานแบบ command line: `nta ...`
 
-มีแล้ว: check, perf (+ --summary), tool (รันทีละตัว), chat (AI), monitor + compare (Phase 4)
+มีแล้ว: check, perf (+ --summary), tool (รันทีละตัว), chat (AI), suite + monitor + compare (Phase 4)
 """
 
 import inspect
@@ -21,7 +21,8 @@ from nta.compare import compare_snapshots
 from nta.confirm import YES, confirm, needs_confirm
 from nta.explain import EXPLAIN
 from nta.export import save_chat
-from nta.monitor import make_plan, run_monitor
+from nta.models import ToolResult
+from nta.monitor import make_plan, run_monitor, validate_label
 from nta.perf import DEFAULT_PERF_S, run_perf
 from nta.report import (
     ICON,
@@ -36,6 +37,7 @@ from nta.rules.engine import Diagnosis, quick_diagnose, slow_diagnose
 from nta.settings import Settings, SettingsError, load_settings
 from nta.store import MonitorSample, Store
 from nta.tools import TOOL_REGISTRY
+from nta.tools.history.suite import run_test_suite
 from nta.tools.performance.latency import DEFAULT_DURATION_S
 from nta.validation import InvalidInput, validate_target
 
@@ -251,6 +253,43 @@ def monitor_cmd(
             console.print(f"[yellow]หยุดแล้ว — เก็บไว้ {len(saved)} รอบ[/yellow] (label {escape(plan.label)})")
             raise typer.Exit(130) from None
     console.print(f"เสร็จแล้ว — เก็บ {len(saved)} รอบไว้ใน label {escape(plan.label)}")
+
+
+# ---------- nta suite: วัดชุดมาตรฐานแล้วจำไว้ (ไม่ใช้ AI) ----------
+@app.command("suite")
+def suite_cmd(
+    label: str = typer.Option(..., "--label", "-l", help='ชื่อที่ตั้งเอง เช่น "หอ", "hotspot"'),
+    target: str | None = typer.Argument(None, help="ปลายทาง เช่น server เกม (ไม่ใส่ = วัดแค่ช่วง A/B)"),
+    bandwidth: bool = typer.Option(False, "--bandwidth", help="วัดความเร็วด้วย ⚠️ (data ~300 MB)"),
+    yes: bool = typer.Option(False, "--yes", "-y", help="ยืนยัน --bandwidth ล่วงหน้า"),
+) -> None:
+    """วัดชุดมาตรฐาน (ชุดเดิม ลำดับเดิมทุกครั้ง) แล้วบันทึกเป็น snapshot — ไว้ใช้กับ nta compare"""
+    try:
+        validate_label(label)
+        if target is not None:
+            validate_target(target)
+    except InvalidInput as e:
+        console.print(f"[red]{escape(str(e))}[/red]")
+        raise typer.Exit(2) from None
+
+    def ask(prompt: str) -> str:
+        return console.input(prompt, markup=False)
+
+    if bandwidth and not yes and not confirm("bandwidth_test", {}, ask=ask):
+        console.print("[yellow]ไม่ได้เริ่มวัด[/yellow] (ไม่ได้ยืนยัน bandwidth) — ตัด --bandwidth ออกถ้าไม่ต้องการ")
+        raise typer.Exit(1)
+
+    with open_store() as store, console.status("กำลังวัดชุดมาตรฐาน… (~40 วิ)") as status:
+
+        def show(r: ToolResult) -> None:
+            status.update(f"กำลังวัด… เสร็จแล้ว: {r.tool}")
+            console.print(f"{ICON.get(r.status, '?')} {r.tool}: {r.summary}", markup=False)
+
+        result = run_test_suite(label, target, include_bandwidth=bandwidth, store=store,
+                                on_step=show)
+    console.print(result.summary, markup=False, style="bold")
+    if result.status == "error":
+        raise typer.Exit(2)
 
 
 # ---------- nta compare: เทียบ snapshot ล่าสุดของ 2 label (ไม่ใช้ AI) ----------

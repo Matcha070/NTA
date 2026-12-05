@@ -706,3 +706,9 @@ bufferbloat = ถนนโล่ง แต่พอมีรถบรรทุ�
 - **วัดไม่ได้ = "—" ไม่ใช่ 0** — ไม่งั้น "ไม่ตอบ" จะดูเหมือน "เร็วที่สุด"
 - **เตือนเทียบไม่แฟร์:** คนละปลายทาง · ห่างกัน > 2 ชม. · วัดไม่ครบชุดเดียวกัน · Wi-Fi เดียวกันแต่สัญญาณต่าง ≥ 20% (อาจนั่งคนละที่)
 - ข้อจำกัดตอนนี้: ยังไม่มีอะไรสร้าง snapshot จริง → ต้องทำ run_test_suite ต่อ
+### run_test_suite + nta suite (2026-12-06)
+- **concept:** แล็บที่ตรวจด้วยขั้นตอนเดิมทุกครั้ง → tool ชุดเดิม · ลำดับเดิม · ค่าตั้งเดิม (segment 10 วิเสมอ) = **repeatable measurement** — ตัวเลขต่าง = เครือข่ายต่าง ไม่ใช่วิธีวัดต่าง
+- ชุด: wifi_info → gateway → segment_latency → dns_benchmark → stun_nat_check (+ target: tcp_latency, traceroute · + `--bandwidth` ⚠️ ถาม y/N)
+- ผลเต็มอยู่ใน store → tool คืนแค่สรุปสั้น (#id, ✅/⚠️/❌ กี่ตัว) — ประหยัด context ของ agent
+- mutation check: ลบ duration ที่ล็อกไว้ → เทสพัง
+- เทส end-to-end: `nta suite -l หอ` → `nta suite -l hotspot` → `nta compare หอ hotspot` ทำงานต่อกันได้ (tool ปลอม)
