@@ -8,7 +8,8 @@
   JSON พัง/tool ไม่รู้จัก/กลุ่มยังไม่เปิด = ส่ง error ให้แก้, tool ⚠️ ต้องถามผู้ใช้ก่อน
 - บีบ context: ก่อนส่งแต่ละรอบ ถ้าประมาณแล้วเกิน 70% ของ context → ผล tool ของข้อความก่อนๆ
   เหลือบรรทัดเดียว (tool: status — summary) ส่วนผลเต็มเก็บใน self.full_results ให้ fact_check
-- ยังไม่มี (รอบถัดไป): report_plan / show_report / lookup_concept
+- report_plan = แบบฟอร์ม (structured output): pydantic ตรวจ → UI แสดง 📋 / 🔄; ผิด → ส่ง error ให้แก้
+- ยังไม่มี (รอบถัดไป): show_report / lookup_concept
 """
 
 import json
@@ -17,10 +18,12 @@ from collections import Counter
 from collections.abc import Callable
 
 import openai
+from pydantic import ValidationError
 
 from nta.agent.fact_check import unverified_numbers
 from nta.agent.tool_schemas import GROUPS, SCHEMAS, schemas_for
 from nta.confirm import confirm, needs_confirm
+from nta.models import InvestigationPlan
 from nta.settings import Settings
 from nta.tools import TOOL_REGISTRY
 
@@ -50,7 +53,8 @@ What you can do in each reply:
 - Ask the user a short question when you need information (which game/server, which network, \
 when the problem happens). Asking ends your turn.
 - Investigate with tools. Start with the core tools; call enable_tools to unlock more groups: \
-connectivity, performance, nat.
+connectivity, performance, nat. For anything needing 3+ tool calls, call report_plan first; \
+call it again if results change your plan.
 - Ask the user to do something you cannot (switch Wi-Fi, move closer to the router, plug in a \
 cable), then end your turn and continue when they reply.
 
@@ -81,6 +85,15 @@ tcp_port_check or tcp_latency.
 rules of networks the user does not manage (dorm, work). Suggest legitimate options and offer \
 a report for the network admin.
 """
+
+EMPTY_NOTE = (
+    "Your last reply was empty. Do not call tools. Reply to the user now in Thai: "
+    "what you found so far, or a short question if you need more information."
+)
+NO_ANSWER = (
+    "AI ไม่ได้ให้คำตอบ (ตอบว่าง 2 ครั้ง) — ลองถามใหม่ด้วยคำอื่น "
+    "หรือใช้ `nta check --summary` / `nta perf --summary` (ไม่ใช้ AI)"
+)
 
 LLM_DOWN = (
     "คุยกับ AI ไม่ได้ตอนนี้ ({error}) — ตรวจว่าเปิด Ollama อยู่ (`ollama serve`) "
@@ -138,6 +151,9 @@ class ChatSession:
         self.settings = settings
         self.ask_confirm = ask_confirm
         self.on_tool: Callable[[str, dict], None] | None = None  # ให้ UI แสดง ⚙️ แบบ live
+        # ให้ UI แสดง 📋 แผน (revised=True → 🔄 ปรับแผน ใน turn เดียวกัน)
+        self.on_plan: Callable[[InvestigationPlan, bool], None] | None = None
+        self.planned_this_turn = False
         self.groups: set[str] = {"core"}
         self.unverified: list[str] = []  # ตัวเลขในคำตอบล่าสุดที่หาไม่เจอในหลักฐาน
         self.messages: list[dict] = [{"role": "system", "content": SYSTEM_PROMPT}]
@@ -151,6 +167,7 @@ class ChatSession:
         self.turn_start = len(self.messages)
         self.messages.append({"role": "user", "content": user_text})
         self.unverified = []
+        self.planned_this_turn = False
         seen: Counter = Counter()
         calls = 0
         try:
@@ -158,7 +175,7 @@ class ChatSession:
                 msg = self._complete(schemas_for(self.groups))
                 self.messages.append(_assistant_entry(msg))
                 if not msg.tool_calls:
-                    return self._finish(msg)  # ตอบ/ถามกลับ → จบ turn รอผู้ใช้
+                    return self._final(msg)  # ตอบ/ถามกลับ → จบ turn รอผู้ใช้
                 for tc in msg.tool_calls:
                     if calls >= MAX_CALLS_PER_TURN:  # ทุก call ต้องได้คำตอบ ไม่งั้น API งง
                         self._reply(tc.id, "Skipped: tool limit reached for this message.")
@@ -169,9 +186,19 @@ class ChatSession:
                     self.messages.append({"role": "user", "content": LIMIT_NOTE})
                     msg = self._complete(None)  # รอบสรุป: ไม่ส่งเมนู tools
                     self.messages.append(_assistant_entry(msg))
-                    return self._finish(msg)
+                    return self._final(msg)
         except openai.APIError as e:
             return LLM_DOWN.format(error=type(e).__name__)
+
+    def _final(self, msg) -> str:
+        """คำตอบว่าง (เช่นมีแค่ <think>) → สะกิด 1 ครั้งแบบไม่มีเมนู tools · ยังว่าง → บอกผู้ใช้ตรงๆ"""
+        answer = self._finish(msg)
+        if answer:
+            return answer
+        self.messages.append({"role": "user", "content": EMPTY_NOTE})
+        msg = self._complete(None)
+        self.messages.append(_assistant_entry(msg))
+        return self._finish(msg) or NO_ANSWER
 
     def _finish(self, msg) -> str:
         """คำตอบสุดท้ายของ turn + ตรวจว่าตัวเลขมาจากผล tool / ผู้ใช้จริง (ทั้งแชท ไม่ใช่แค่ turn นี้)"""
@@ -222,6 +249,8 @@ class ChatSession:
             return self._reply(
                 tc.id, f"Enabled groups: {sorted(self.groups)}. New tools are available next step."
             )
+        if name == "report_plan":
+            return self._reply(tc.id, self._plan(args))
         if name not in TOOL_REGISTRY:  # allowlist
             return self._reply(tc.id, f"ERROR: unknown tool '{name}'. Use only the listed tools.")
         group = GROUP_OF[name]
@@ -248,6 +277,24 @@ class ChatSession:
         except Exception as e:  # noqa: BLE001 — ตั้งใจ: tool พังแบบไหนก็ต้องไม่ทำให้แชทล่ม
             return self._reply(tc.id, f"ERROR: {name} failed: {type(e).__name__}: {e}")
         self._reply(tc.id, result.model_dump_json(exclude={"raw", "duration_ms"}))
+
+    def _plan(self, args: dict) -> str:
+        """report_plan: ตรวจแบบฟอร์มด้วย pydantic → แสดงผู้ใช้ · ผิด = ส่ง error ให้โมเดลแก้"""
+        steps = args.get("steps")
+        if isinstance(steps, list):  # เลขข้อโค้ดเติมเอง (ขั้นที่ไม่ใช่ {...} ปล่อยให้ pydantic ฟ้อง)
+            steps = [{**st, "step": i} if isinstance(st, dict) else st
+                     for i, st in enumerate(steps, 1)]
+        try:
+            plan = InvestigationPlan(understood_as=args.get("understood_as"), steps=steps)
+        except ValidationError as e:
+            problems = "; ".join(
+                f"{'.'.join(map(str, err['loc']))}: {err['msg']}" for err in e.errors()
+            )
+            return f"ERROR: invalid plan — {problems}. Fix and call report_plan again."
+        if self.on_plan:
+            self.on_plan(plan, self.planned_this_turn)
+        self.planned_this_turn = True
+        return "Plan shown to the user. Now carry out step 1 with the tools."
 
     def _reply(self, call_id: str, content: str) -> None:
         self.messages.append({"role": "tool", "tool_call_id": call_id, "content": content})

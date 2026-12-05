@@ -45,9 +45,12 @@ class PlanStep(BaseModel):
     purpose: str  # ทำเพื่ออะไร (ไทย)
 
 
+PLAN_STEPS_MIN, PLAN_STEPS_MAX = 2, 8
+
+
 class InvestigationPlan(BaseModel):
     understood_as: str  # agent เข้าใจคำขอว่าอะไร
-    steps: list[PlanStep] = Field(min_length=2, max_length=8)
+    steps: list[PlanStep] = Field(min_length=PLAN_STEPS_MIN, max_length=PLAN_STEPS_MAX)
 
 
 class Report(BaseModel):

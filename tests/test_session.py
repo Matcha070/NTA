@@ -193,6 +193,22 @@ def test_heavy_tool_asks_user_first(ran, answer, runs):
         assert "declined" in tool_replies(s)[-1]
 
 
+# ---------- คำตอบว่าง (เจอจริงกับ qwen3:8b หลังเรียก tool) ----------
+def test_empty_answer_gets_one_nudge_without_tools(ran):
+    s = session(call(("wifi_info", {})), say("<think>hmm</think>"), say("ใช้ Wi-Fi ครับ"))
+    assert s.ask("เน็ตช้า") == "ใช้ Wi-Fi ครับ"
+    last = s.client.requests[-1]
+    assert not last.get("tools")
+    assert "empty" in last["messages"][-1]["content"]
+
+
+def test_still_empty_after_nudge_tells_the_user(ran):
+    s = session(say(""), say("   "))
+    text = s.ask("เน็ตช้า")
+    assert "nta check --summary" in text
+    assert len(s.client.requests) == 2  # สะกิดครั้งเดียว ไม่วนไม่จบ
+
+
 # ---------- หลายข้อความ / LLM ล่ม ----------
 def test_history_carries_over_between_messages():
     s = session(say("ช่วยสลับไปใช้ hotspot แล้วบอกผมนะครับ"), say("โอเค วัดต่อเลย"))
@@ -228,6 +244,62 @@ def test_results_from_earlier_messages_count_as_evidence(monkeypatch):
     s.ask("ping")
     s.ask("เมื่อกี้ได้เท่าไร")
     assert s.unverified == []
+
+
+# ---------- report_plan: แผนก่อนลงมือ ----------
+PLAN = {
+    "understood_as": "เน็ตช้า อยากรู้ว่าช้าตรงไหน",
+    "steps": [
+        {"action": "wifi_info", "purpose": "ดูสัญญาณ Wi-Fi"},
+        {"action": "segment_latency", "purpose": "หาว่าช่วงไหนช้า"},
+    ],
+}
+
+
+def planned(s):
+    shown = []
+    s.on_plan = lambda plan, revised: shown.append((plan, revised))
+    return shown
+
+
+def test_plan_is_shown_with_step_numbers(ran):
+    s = session(call(("report_plan", PLAN)), say("เริ่มเลย"))
+    shown = planned(s)
+    s.ask("เน็ตช้า")
+    (plan, revised), = shown
+    assert plan.understood_as == "เน็ตช้า อยากรู้ว่าช้าตรงไหน"
+    assert [st.step for st in plan.steps] == [1, 2]  # โค้ดเติมเลขข้อให้ ไม่ต้องให้โมเดลนับ
+    assert plan.steps[1].action == "segment_latency"
+    assert revised is False
+    assert ran == []  # ไม่ใช่ tool วัดเน็ต
+    assert "step 1" in tool_replies(s)[0]  # บอกให้โมเดลลงมือต่อ
+
+
+def test_second_plan_in_a_turn_is_a_revision(ran):
+    s = session(call(("report_plan", PLAN)), call(("report_plan", PLAN)), say("ok"),
+                call(("report_plan", PLAN)), say("ok"))
+    shown = planned(s)
+    s.ask("เน็ตช้า")
+    s.ask("ตอนนี้ช้าอีกแล้ว")
+    assert [revised for _, revised in shown] == [False, True, False]  # ข้อความใหม่ = แผนใหม่
+
+
+@pytest.mark.parametrize("bad", [
+    {"understood_as": "x", "steps": [{"action": "ping_host", "purpose": "y"}]},  # ขั้นเดียว
+    {"steps": PLAN["steps"]},  # ไม่มี understood_as
+    {"understood_as": "x", "steps": ["ping_host", "wifi_info"]},  # ขั้นเป็น string
+])
+def test_bad_plan_goes_back_to_the_model(ran, bad):
+    s = session(call(("report_plan", bad)), say("ok"))
+    shown = planned(s)
+    s.ask("เน็ตช้า")
+    assert shown == []
+    assert tool_replies(s)[0].startswith("ERROR: invalid plan")
+
+
+def test_plan_without_a_screen_does_not_crash(ran):
+    s = session(call(("report_plan", PLAN)), say("ok"))
+    assert s.ask("เน็ตช้า") == "ok"
 
 
 # ---------- บีบ context (guardrail 5) ----------

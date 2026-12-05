@@ -8,6 +8,7 @@
 - description เป็นภาษาอังกฤษ (โมเดลเล็กทำตามคำสั่งอังกฤษแม่นกว่า) · ไม่เปิดให้ตั้ง timeout
 """
 
+from nta.models import PLAN_STEPS_MAX, PLAN_STEPS_MIN
 from nta.tools.connectivity.dns_check import RECORD_TYPES
 from nta.tools.connectivity.http import SCHEMES
 from nta.validation import HOPS_MAX, MONITOR_MAX_S, MONITOR_MIN_S, PING_COUNT_MAX
@@ -16,7 +17,7 @@ from nta.validation import HOPS_MAX, MONITOR_MAX_S, MONITOR_MIN_S, PING_COUNT_MA
 GROUPS: dict[str, tuple[str, ...]] = {
     "core": (
         "get_interfaces", "get_default_gateway", "wifi_info", "ping_host", "dns_lookup",
-        "enable_tools",
+        "enable_tools", "report_plan",
     ),
     "connectivity": ("captive_portal_check", "tcp_port_check", "http_check", "traceroute"),
     "performance": (
@@ -67,6 +68,17 @@ _ALL = [
           {"groups": {"type": "array",
                       "items": {"type": "string", "enum": [g for g in GROUPS if g != "core"]}}},
           ("groups",)),
+    _tool("report_plan", "Show the user your investigation plan before you start (for 3+ tool "
+          "calls). Call again if results change the plan. Write purpose in Thai.",
+          {"understood_as": {"type": "string",
+                             "description": "what you understood the user wants, in Thai"},
+           "steps": {"type": "array", "minItems": PLAN_STEPS_MIN, "maxItems": PLAN_STEPS_MAX,
+                     "items": {"type": "object",
+                               "properties": {"action": {"type": "string",
+                                                         "description": "tool name or ask_user"},
+                                              "purpose": {"type": "string"}},
+                               "required": ["action", "purpose"]}}},
+          ("understood_as", "steps")),
     # ---------- connectivity ----------
     _tool("captive_portal_check", "Check whether this network needs a login page "
           "(hotel/dorm/cafe Wi-Fi)."),

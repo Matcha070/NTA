@@ -113,6 +113,19 @@ def test_heavy_tool_asks_in_the_chat(chat, ran):
     assert "bandwidth_test" not in ran
 
 
+def test_plan_and_revision_are_shown(chat, ran):
+    plan = {"understood_as": "เน็ตช้า", "steps": [
+        {"action": "wifi_info", "purpose": "ดูสัญญาณ"},
+        {"action": "ping_host", "purpose": "ดูว่า [ISP] ช้าไหม"},
+    ]}
+    chat["replies"] = [call(("report_plan", plan)), call(("report_plan", plan)), say("เสร็จ")]
+    out = runner.invoke(app, ["chat"], input="เน็ตช้า\n/exit\n")
+    assert "📋" in out.output and "🔄" in out.output
+    assert "1. wifi_info" in out.output and "ดูสัญญาณ" in out.output
+    assert "[ISP]" in out.output  # ไม่ถูก Rich กินเป็น markup
+    assert "⚙️ report_plan" not in out.output  # แสดงเป็นแผน ไม่ใช่บรรทัด tool
+
+
 def test_unverified_numbers_get_a_note(chat):
     chat["replies"] = [say("jitter ของคุณ 343.7 ms")]
     out = runner.invoke(app, ["chat"], input="jitter เท่าไร\n/exit\n")

@@ -8,7 +8,7 @@ from nta.agent.tool_schemas import GROUPS, SCHEMAS, schemas_for
 from nta.confirm import CONFIRM_TOOLS
 from nta.tools import TOOL_REGISTRY
 
-CONTROL = {"enable_tools"}  # tool ฝั่ง agent (ไม่ได้อยู่ใน TOOL_REGISTRY)
+CONTROL = {"enable_tools", "report_plan"}  # tool ฝั่ง agent (ไม่ได้อยู่ใน TOOL_REGISTRY)
 
 
 def names(schemas):
@@ -76,6 +76,15 @@ def test_enabling_a_group_adds_its_tools_after_core():
 
 def test_unknown_group_is_ignored():
     assert schemas_for({"core", "bogus"}) == schemas_for({"core"})
+
+
+def test_report_plan_is_a_core_form_without_step_numbers():
+    assert "report_plan" in GROUPS["core"]
+    params = SCHEMAS["report_plan"]["function"]["parameters"]
+    assert params["required"] == ["understood_as", "steps"]
+    step = params["properties"]["steps"]["items"]
+    assert set(step["properties"]) == {"action", "purpose"}  # เลขข้อ โค้ดเติมเอง
+    assert params["properties"]["steps"]["minItems"] == 2
 
 
 def test_enable_tools_lists_the_other_groups():

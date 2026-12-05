@@ -7,7 +7,7 @@ from rich.markup import escape
 from rich.table import Table
 
 from nta.check import CheckStep, tally
-from nta.models import ToolResult
+from nta.models import InvestigationPlan, ToolResult
 from nta.perf import perf_verdict, segment_rows
 from nta.rules.engine import Diagnosis
 
@@ -22,6 +22,14 @@ def render_diagnosis(diagnosis: Diagnosis, console: Console) -> None:
         console.print(f"   👉 {escape(f.advice)}")
         if f.evidence:
             console.print(f"   [dim]หลักฐาน: {', '.join(f.evidence)}[/dim]")
+
+
+def render_plan(plan: InvestigationPlan, revised: bool, console: Console) -> None:
+    """แผนของ agent (report_plan): 📋 ครั้งแรกของข้อความ · 🔄 เมื่อปรับแผนกลางทาง"""
+    head = "🔄 ปรับแผน" if revised else "📋 แผน"
+    console.print(f"[bold]{head}:[/bold] {escape(plan.understood_as)}")
+    for st in plan.steps:
+        console.print(f"   {st.step}. [cyan]{escape(st.action)}[/cyan] — {escape(st.purpose)}")
 
 
 def render_check(steps: list[CheckStep], target: str, console: Console) -> None:
