@@ -1,6 +1,6 @@
 """จุดเข้าใช้งานแบบ command line: `nta ...`
 
-มีแล้ว: check, perf (+ --summary), tool (รันทีละตัว), chat (AI), monitor (Phase 4) — compare ตามมา
+มีแล้ว: check, perf (+ --summary), tool (รันทีละตัว), chat (AI), monitor + compare (Phase 4)
 """
 
 import inspect
@@ -11,11 +11,13 @@ import typer
 from rich.console import Console
 from rich.markdown import Markdown
 from rich.markup import escape
+from rich.table import Table
 
 from nta import __version__
 from nta.agent.llm_client import FALLBACK, check_llm, context_warning, loaded_context
 from nta.agent.session import ChatSession
 from nta.check import DEFAULT_TARGET, run_check, tally
+from nta.compare import compare_snapshots
 from nta.confirm import YES, confirm, needs_confirm
 from nta.explain import EXPLAIN
 from nta.export import save_chat
@@ -249,6 +251,56 @@ def monitor_cmd(
             console.print(f"[yellow]หยุดแล้ว — เก็บไว้ {len(saved)} รอบ[/yellow] (label {escape(plan.label)})")
             raise typer.Exit(130) from None
     console.print(f"เสร็จแล้ว — เก็บ {len(saved)} รอบไว้ใน label {escape(plan.label)}")
+
+
+# ---------- nta compare: เทียบ snapshot ล่าสุดของ 2 label (ไม่ใช้ AI) ----------
+WINNER = {"a": "◀ ดีกว่า", "b": "ดีกว่า ▶", "same": "≈ พอๆ กัน", None: ""}
+
+
+def _cell(value: float | str | None, unit: str) -> str:
+    if value is None:
+        return "—"  # วัดไม่ได้/ไม่ได้วัด ≠ 0
+    return f"{value:g} {unit}".strip() if isinstance(value, float | int) else str(value)
+
+
+@app.command("compare")
+def compare_cmd(
+    label_a: str = typer.Argument(..., help='label แรก เช่น "หอ"'),
+    label_b: str = typer.Argument(..., help='label ที่สอง เช่น "hotspot"'),
+) -> None:
+    """เทียบผลวัดล่าสุดของ 2 label: ตาราง + จุดต่างที่สำคัญ + เตือนถ้าเทียบไม่แฟร์"""
+    if label_a.strip() == label_b.strip():
+        console.print("[red]ใส่ 2 label ที่ต่างกัน[/red] เช่น nta compare หอ hotspot")
+        raise typer.Exit(2)
+    with open_store() as store:
+        a, b = store.latest_snapshot(label_a.strip()), store.latest_snapshot(label_b.strip())
+        known = sorted({s.label for s in store.list_snapshots(limit=200)})
+    missing = [name for name, s in ((label_a, a), (label_b, b)) if s is None]
+    if missing:
+        console.print(f"ยังไม่มีผลวัดชื่อ {', '.join(missing)} — ที่มี: {', '.join(known) or '(ยังไม่มีเลย)'}",
+                      markup=False)
+        raise typer.Exit(1)
+
+    cmp = compare_snapshots(a, b)
+    table = Table(title=f"เทียบ {a.label} vs {b.label}")
+    table.add_column("รายการ")
+    for s in (a, b):
+        table.add_column(f"{s.label}\n{s.taken_at.astimezone():%d/%m %H:%M}", justify="right")
+    table.add_column("")
+    for row in cmp.rows:
+        table.add_row(escape(row.name), escape(_cell(row.a, row.unit)),
+                      escape(_cell(row.b, row.unit)), WINNER[row.better])
+    console.print(table)
+    if cmp.notable:
+        console.print("[bold]จุดต่างที่สำคัญ[/bold]")
+        for line in cmp.notable:
+            console.print(f"  • {line}", markup=False)
+    else:
+        console.print("ไม่มีจุดต่างที่สำคัญ — ต่างกันน้อยกว่า noise ของการวัด")
+    if cmp.warnings:
+        console.print("[yellow]⚠️ เทียบไม่แฟร์[/yellow]")
+        for line in cmp.warnings:
+            console.print(f"  • {line}", markup=False, style="yellow")
 
 
 # ---------- nta chat: หน้าร้านของ agent ----------

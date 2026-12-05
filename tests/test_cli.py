@@ -190,3 +190,36 @@ def test_monitor_ctrl_c_keeps_measured_rounds(monitor_env):
     assert result.exit_code == 130
     assert "เก็บไว้ 1 รอบ" in result.output
     assert monitor_env["saved"]() == 1
+
+
+# ---------- nta compare (snapshot ปลอมใน store ไฟล์ชั่วคราว) ----------
+@pytest.fixture
+def compare_db(monkeypatch, tmp_path):
+    from test_compare import segments, snap
+
+    from nta import cli
+    from nta.store import Store
+
+    db = tmp_path / "nta.sqlite3"
+    with Store(db) as s:
+        s.save_snapshot(snap("หอ"))
+        s.save_snapshot(snap("hotspot", minutes=15, ssid="Phone", seg=segments(3.0, 15.0, 31.6)))
+    monkeypatch.setattr(cli, "open_store", lambda: Store(db))
+
+
+def test_compare_shows_table_and_notable(compare_db):
+    result = runner.invoke(app, ["compare", "หอ", "hotspot"])
+    assert result.exit_code == 0, result.output
+    assert "48.3 ms" in result.output and "31.6 ms" in result.output
+    assert "hotspot ดีกว่า (31.6 vs 48.3 ms" in result.output
+    assert "เทียบไม่แฟร์" not in result.output  # วัดห่างกัน 15 นาที ปลายทางเดียวกัน = แฟร์
+
+
+def test_compare_unknown_label_lists_what_exists(compare_db):
+    result = runner.invoke(app, ["compare", "หอ", "บ้าน"])
+    assert result.exit_code == 1
+    assert "บ้าน" in result.output and "hotspot" in result.output
+
+
+def test_compare_same_label_is_rejected(compare_db):
+    assert runner.invoke(app, ["compare", "หอ", "หอ"]).exit_code == 2
