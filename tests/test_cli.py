@@ -1,3 +1,4 @@
+import pytest
 from typer.testing import CliRunner
 
 from nta import __version__
@@ -121,3 +122,71 @@ def test_target_rejected_for_tool_without_target(monkeypatch):
     monkeypatch.setitem(TOOL_REGISTRY, "get_interfaces", fake_tool)
     result = runner.invoke(app, ["tool", "get_interfaces", "1.1.1.1"])
     assert result.exit_code == 2
+
+
+# ---------- nta monitor (ตัววัด/นาฬิกาปลอม · store เป็นไฟล์ชั่วคราว) ----------
+@pytest.fixture
+def monitor_env(monkeypatch, tmp_path):
+    """แทน latency_monitor + sleep ด้วยของปลอม · env["sleep"] เปลี่ยนได้ในแต่ละเทส"""
+    from nta import cli, monitor
+    from nta.store import Store
+
+    env = {"measured": [], "db": tmp_path / "nta.sqlite3", "sleep": lambda s: None}
+
+    def measure(target, duration):
+        env["measured"].append((target, duration))
+        return ToolResult(tool="latency_monitor", target=target, status="pass", summary="ok",
+                          data={"median_ms": 30.0, "p95_ms": 41.0, "jitter_ms": 2.0,
+                                "loss_pct": 0.0, "spikes": []}, duration_ms=1)
+
+    def run_monitor(plan, store, **kw):
+        return monitor.run_monitor(plan, store, measure=measure,
+                                   sleep=lambda s: env["sleep"](s), **kw)
+
+    monkeypatch.setattr(cli, "run_monitor", run_monitor)
+    monkeypatch.setattr(cli, "open_store", lambda: Store(env["db"]))
+    env["saved"] = lambda: len(Store(env["db"]).samples("หอ"))
+    return env
+
+
+MONITOR = ["monitor", "--label", "หอ", "--target", "example-game.test", "--every", "10m",
+           "--hours", "0.5"]
+
+
+@pytest.mark.parametrize("change, hint", [
+    (["--target", "x;ls"], "hostname"), (["--every", "1m"], "5m"), (["--hours", "48"], "24"),
+])
+def test_monitor_rejects_bad_values_before_asking(monitor_env, change, hint):
+    result = runner.invoke(app, MONITOR + change)
+    assert result.exit_code == 2
+    assert hint in result.output
+    assert "[y/N]" not in result.output
+    assert monitor_env["measured"] == []
+
+
+def test_monitor_tells_the_cost_and_can_be_declined(monitor_env):
+    result = runner.invoke(app, MONITOR, input="n\n")
+    assert result.exit_code == 1
+    assert "3 รอบ" in result.output and "KB" in result.output  # บอกต้นทุนก่อนถาม (กฎข้อ 7)
+    assert "[y/N]" in result.output
+    assert monitor_env["measured"] == []
+
+
+def test_monitor_runs_every_round_and_saves(monitor_env):
+    result = runner.invoke(app, MONITOR + ["--yes"])
+    assert result.exit_code == 0, result.output
+    assert "[y/N]" not in result.output
+    assert monitor_env["measured"] == [("example-game.test", 20)] * 3
+    assert "[3/3]" in result.output and "median 30 ms" in result.output
+    assert monitor_env["saved"]() == 3
+
+
+def test_monitor_ctrl_c_keeps_measured_rounds(monitor_env):
+    def stop(seconds):
+        raise KeyboardInterrupt
+
+    monitor_env["sleep"] = stop
+    result = runner.invoke(app, MONITOR, input="y\n")
+    assert result.exit_code == 130
+    assert "เก็บไว้ 1 รอบ" in result.output
+    assert monitor_env["saved"]() == 1

@@ -1,6 +1,6 @@
 """จุดเข้าใช้งานแบบ command line: `nta ...`
 
-มีแล้ว: check, perf (+ --summary), tool (รันทีละตัว), chat (AI) — compare / monitor มาใน Phase 4
+มีแล้ว: check, perf (+ --summary), tool (รันทีละตัว), chat (AI), monitor (Phase 4) — compare ตามมา
 """
 
 import inspect
@@ -16,9 +16,10 @@ from nta import __version__
 from nta.agent.llm_client import FALLBACK, check_llm, context_warning, loaded_context
 from nta.agent.session import ChatSession
 from nta.check import DEFAULT_TARGET, run_check, tally
-from nta.confirm import confirm, needs_confirm
+from nta.confirm import YES, confirm, needs_confirm
 from nta.explain import EXPLAIN
 from nta.export import save_chat
+from nta.monitor import make_plan, run_monitor
 from nta.perf import DEFAULT_PERF_S, run_perf
 from nta.report import (
     ICON,
@@ -31,7 +32,9 @@ from nta.report import (
 )
 from nta.rules.engine import Diagnosis, quick_diagnose, slow_diagnose
 from nta.settings import Settings, SettingsError, load_settings
+from nta.store import MonitorSample, Store
 from nta.tools import TOOL_REGISTRY
+from nta.tools.performance.latency import DEFAULT_DURATION_S
 from nta.validation import InvalidInput, validate_target
 
 app = typer.Typer(
@@ -182,6 +185,70 @@ def tool_cmd(
         render_result(result, console, show_raw=raw)
     if explain and info:
         console.print(f"📊 [bold]อ่านผลยังไง:[/bold] {info['read']}")
+
+
+# ---------- nta monitor: วัดซ้ำทุก N นาที (ไม่ใช้ AI) ----------
+def open_store() -> Store:
+    return Store()  # data/nta.sqlite3 (อยู่ใน .gitignore) · เทสแทนด้วยไฟล์ชั่วคราว
+
+
+def _sample_line(i: int, total: int, s: MonitorSample) -> str:
+    when = s.taken_at.astimezone().strftime("%H:%M")  # แสดงเวลาเครื่องเรา (เก็บจริงเป็น UTC)
+    if s.median_ms is None:
+        numbers = "ไม่ได้คำตอบเลย" + (f" · loss {s.loss_pct:g}%" if s.loss_pct is not None else "")
+    else:
+        numbers = (f"median {s.median_ms:g} ms · p95 {s.p95_ms:g} · jitter {s.jitter_ms:g} · "
+                   f"loss {s.loss_pct:g}%" + (f" · spike {s.spikes}" if s.spikes else ""))
+    return f"{ICON.get(s.status, '?')} [{i + 1}/{total}] {when} · {numbers}"
+
+
+@app.command("monitor")
+def monitor_cmd(
+    label: str = typer.Option(..., "--label", "-l", help='ชื่อที่ตั้งเอง เช่น "หอ" (ไว้เทียบทีหลัง)'),
+    target: str = typer.Option(..., "--target", "-t", help="ปลายทาง เช่น server เกม"),
+    every: str = typer.Option("10m", "--every", "-e", help="วัดทุกเท่าไร เช่น 10m, 1h (ถี่สุด 5m)"),
+    hours: float = typer.Option(8, "--hours", "-H", help="นานกี่ชั่วโมง (สูงสุด 24)"),
+    duration: int = typer.Option(
+        DEFAULT_DURATION_S, "--duration", "-d", help="แต่ละรอบวัดกี่วินาที (5–60)"
+    ),
+    yes: bool = typer.Option(False, "--yes", "-y", help="ยืนยันล่วงหน้า (ไม่ถาม y/N)"),
+) -> None:
+    """วัด latency/jitter/loss ซ้ำทุก N นาที แล้วเก็บลง data/nta.sqlite3 — หาช่วงเวลาที่เน็ตแย่"""
+    try:
+        plan = make_plan(label, target, every, hours, duration)
+    except InvalidInput as e:
+        console.print(f"[red]{escape(str(e))}[/red]")
+        raise typer.Exit(2) from None
+
+    console.print(
+        f"⚠️ nta monitor: วัด latency ไป {plan.target} ทุก {every.strip()} รวม {plan.rounds} รอบ "
+        f"(~{plan.hours:g} ชม.) รอบละ {plan.round_s} วิ · data รวม ~{plan.data_kb} KB\n"
+        "   ต้องเปิดเครื่องทิ้งไว้ (ห้าม sleep) และอยู่บนเครือข่ายเดิม · "
+        "Ctrl+C หยุดได้ รอบที่วัดแล้วยังอยู่",
+        markup=False,
+    )
+    if not yes:
+        try:
+            reply = console.input("เริ่มเลยไหม? [y/N] ", markup=False)
+        except (EOFError, KeyboardInterrupt):
+            reply = ""
+        if reply.strip().lower() not in YES:
+            console.print("[yellow]ไม่ได้เริ่ม monitor[/yellow] (ไม่ได้ยืนยัน)")
+            raise typer.Exit(1)
+
+    saved: list[MonitorSample] = []
+
+    def show(i: int, s: MonitorSample) -> None:
+        saved.append(s)
+        console.print(_sample_line(i, plan.rounds, s), markup=False)
+
+    with open_store() as store:
+        try:
+            run_monitor(plan, store, on_sample=show)
+        except KeyboardInterrupt:
+            console.print(f"[yellow]หยุดแล้ว — เก็บไว้ {len(saved)} รอบ[/yellow] (label {escape(plan.label)})")
+            raise typer.Exit(130) from None
+    console.print(f"เสร็จแล้ว — เก็บ {len(saved)} รอบไว้ใน label {escape(plan.label)}")
 
 
 # ---------- nta chat: หน้าร้านของ agent ----------
