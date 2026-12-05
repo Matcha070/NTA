@@ -517,6 +517,9 @@ def test_system_prompt_has_the_lessons_from_real_runs():
     assert "never Chinese" in SYSTEM_PROMPT
     assert "call tools yourself" in SYSTEM_PROMPT
     assert "do not ask for permission" in SYSTEM_PROMPT
+    # eval "ping 1.1.1.1 หน่อย": เรียก tool เกินทุกรอบ + ลืมผล ping 1/4
+    assert "run only the tool that answers it" in SYSTEM_PROMPT
+    assert "Answer what the user asked first" in SYSTEM_PROMPT
 
 
 def test_real_client_points_at_ollama():

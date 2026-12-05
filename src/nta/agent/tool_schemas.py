@@ -61,7 +61,9 @@ _ALL = [
            "count": {"type": "integer", "minimum": 1, "maximum": PING_COUNT_MAX}},
           ("target",)),
     _tool("dns_lookup", "Resolve a name with the system DNS and with 1.1.1.1, and compare.",
-          {"target": TARGET, "record": {"type": "string", "enum": list(RECORD_TYPES)}},
+          {"target": {"type": "string",  # eval: โมเดลใส่ IP 2/4 รอบ → error
+                      "description": "a hostname such as github.com — not an IP address"},
+           "record": {"type": "string", "enum": list(RECORD_TYPES)}},
           ("target",)),
     _tool("enable_tools", "Unlock more tool groups for the next steps: connectivity (TCP, HTTPS, "
           "traceroute, captive portal), performance (latency, speed), nat (UDP/NAT for games).",
