@@ -209,6 +209,27 @@ def test_llm_down_gives_fallback_message():
     assert "nta check --summary" in text
 
 
+def avg_ping(monkeypatch):
+    monkeypatch.setitem(TOOL_REGISTRY, "ping_host", lambda **kw: ToolResult(
+        tool="ping_host", status="pass", summary="avg 47.6 ms", data={"avg_ms": 47.6}, duration_ms=1))
+
+
+def test_invented_numbers_are_flagged(monkeypatch):
+    avg_ping(monkeypatch)
+    s = session(call(("ping_host", {"target": "1.1.1.1"})), say("เฉลี่ย 47.6 ms แต่ jitter 343.7 ms"))
+    s.ask("ping")
+    assert s.unverified == ["343.7"]
+
+
+def test_results_from_earlier_messages_count_as_evidence(monkeypatch):
+    avg_ping(monkeypatch)
+    s = session(call(("ping_host", {"target": "1.1.1.1"})), say("47.6 ms"),
+                say("เมื่อกี้ได้ 47.6 ms ครับ"))
+    s.ask("ping")
+    s.ask("เมื่อกี้ได้เท่าไร")
+    assert s.unverified == []
+
+
 def test_system_prompt_has_the_lessons_from_real_runs():
     from nta.agent.session import SYSTEM_PROMPT
 
@@ -217,6 +238,7 @@ def test_system_prompt_has_the_lessons_from_real_runs():
     assert "แพ็กเก็ต" in SYSTEM_PROMPT
     assert "never Chinese" in SYSTEM_PROMPT
     assert "call tools yourself" in SYSTEM_PROMPT
+    assert "do not ask for permission" in SYSTEM_PROMPT
 
 
 def test_real_client_points_at_ollama():

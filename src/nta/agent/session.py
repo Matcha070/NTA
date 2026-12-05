@@ -16,6 +16,7 @@ from collections.abc import Callable
 
 import openai
 
+from nta.agent.fact_check import unverified_numbers
 from nta.agent.tool_schemas import GROUPS, SCHEMAS, schemas_for
 from nta.confirm import confirm, needs_confirm
 from nta.settings import Settings
@@ -62,6 +63,8 @@ do not calculate new numbers yourself. Never invent numbers.
 never แพ็กเกจ. Write only Thai and English — never Chinese or any other language.
 - Tool names are for you, not the user: call tools yourself instead of telling the user to run \
 them, and never mention tools you do not have.
+- When the user asks you to check or measure something, do it now — do not ask for permission. \
+NTA itself asks the user before heavy tests.
 - Reuse earlier results in this conversation instead of re-running tools unless conditions changed.
 - A failed ping does not prove a host is down (ICMP is often blocked); confirm with \
 tcp_port_check or tcp_latency.
@@ -112,12 +115,14 @@ class ChatSession:
         self.ask_confirm = ask_confirm
         self.on_tool: Callable[[str, dict], None] | None = None  # ให้ UI แสดง ⚙️ แบบ live
         self.groups: set[str] = {"core"}
+        self.unverified: list[str] = []  # ตัวเลขในคำตอบล่าสุดที่หาไม่เจอในหลักฐาน
         self.messages: list[dict] = [{"role": "system", "content": SYSTEM_PROMPT}]
 
     # ---------- 1 ข้อความของผู้ใช้ = 1 turn ----------
     def ask(self, user_text: str) -> str:
         """ประมวลผล 1 ข้อความของผู้ใช้ → คำตอบ (หรือคำถามกลับ) ของ agent"""
         self.messages.append({"role": "user", "content": user_text})
+        self.unverified = []
         seen: Counter = Counter()
         calls = 0
         try:
@@ -125,7 +130,7 @@ class ChatSession:
                 msg = self._complete(schemas_for(self.groups))
                 self.messages.append(_assistant_entry(msg))
                 if not msg.tool_calls:
-                    return strip_think(msg.content)  # ตอบ/ถามกลับ → จบ turn รอผู้ใช้
+                    return self._finish(msg)  # ตอบ/ถามกลับ → จบ turn รอผู้ใช้
                 for tc in msg.tool_calls:
                     if calls >= MAX_CALLS_PER_TURN:  # ทุก call ต้องได้คำตอบ ไม่งั้น API งง
                         self._reply(tc.id, "Skipped: tool limit reached for this message.")
@@ -136,9 +141,16 @@ class ChatSession:
                     self.messages.append({"role": "user", "content": LIMIT_NOTE})
                     msg = self._complete(None)  # รอบสรุป: ไม่ส่งเมนู tools
                     self.messages.append(_assistant_entry(msg))
-                    return strip_think(msg.content)
+                    return self._finish(msg)
         except openai.APIError as e:
             return LLM_DOWN.format(error=type(e).__name__)
+
+    def _finish(self, msg) -> str:
+        """คำตอบสุดท้ายของ turn + ตรวจว่าตัวเลขมาจากผล tool / ผู้ใช้จริง (ทั้งแชท ไม่ใช่แค่ turn นี้)"""
+        answer = strip_think(msg.content)
+        evidence = [m["content"] for m in self.messages if m["role"] in ("tool", "user")]
+        self.unverified = unverified_numbers(answer, evidence)
+        return answer
 
     def _complete(self, tools: list[dict] | None):
         kwargs: dict = {

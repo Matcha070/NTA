@@ -113,6 +113,19 @@ def test_heavy_tool_asks_in_the_chat(chat, ran):
     assert "bandwidth_test" not in ran
 
 
+def test_unverified_numbers_get_a_note(chat):
+    chat["replies"] = [say("jitter ของคุณ 343.7 ms")]
+    out = runner.invoke(app, ["chat"], input="jitter เท่าไร\n/exit\n")
+    assert "ℹ️" in out.output
+    assert "343.7" in out.output.split("ℹ️")[1]  # อยู่ในหมายเหตุ
+
+
+def test_no_note_when_numbers_check_out(chat):
+    chat["replies"] = [say("ปิง 150 ms ถือว่าสูงสำหรับเกม")]
+    out = runner.invoke(app, ["chat"], input="ปิงเกม 150\n/exit\n")
+    assert "ℹ️" not in out.output
+
+
 def test_ctrl_c_cancels_only_that_question(chat):
     chat["replies"] = [KeyboardInterrupt(), say("ตอบคำถามใหม่")]
     out = runner.invoke(app, ["chat"], input="คำถามแรก\nคำถามใหม่\n/exit\n")

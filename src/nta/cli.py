@@ -179,6 +179,10 @@ CHAT_HELP = (
     "คำสั่ง: /help ดูคำสั่ง · /reset เริ่มบทสนทนาใหม่ · /model <ชื่อ> เปลี่ยนโมเดล · /exit ออก\n"
     "Ctrl+C ระหว่าง AI คิด = ยกเลิกคำถามนั้น"
 )
+UNVERIFIED_NOTE = (
+    "ℹ️ ตัวเลขที่ไม่พบในผลวัดของแชทนี้: {numbers} — ถ้าเป็นเกณฑ์/ตัวอย่างทั่วไปไม่เป็นไร "
+    "แต่ถ้า AI บอกว่าเป็นผลวัด ให้ถือว่ายังไม่ได้ยืนยัน"
+)
 
 
 def make_session(settings: Settings) -> ChatSession:
@@ -266,6 +270,9 @@ def chat_cmd(
             continue
         console.print("[bold green]NTA ›[/bold green]")
         console.print(Markdown(answer))
+        if session.unverified:
+            console.print(UNVERIFIED_NOTE.format(numbers=", ".join(session.unverified)),
+                          style="dim", markup=False)
     console.print("👋 แล้วพบกันใหม่")
 
 
