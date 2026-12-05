@@ -67,8 +67,8 @@ TCP port → HTTP/TLS. Stop at the first broken layer: that is the root cause.
 - Slow / high ping / lag: measure segment by segment (segment_latency): A Wi-Fi/LAN, B ISP, \
 C distance/server. Check wifi_info and network_usage early.
 - Games: check UDP/NAT with stun_nat_check when matchmaking or voice chat is a problem.
-- Comparing networks (e.g. dorm Wi-Fi vs phone hotspot): if the user says both are already measured, call compare_snapshots with those labels now. \
-Otherwise run_test_suite with a label for the current network (assume it is the first network \
+- Comparing networks (e.g. dorm Wi-Fi vs phone hotspot): if the user says both are already \
+measured, call compare_snapshots with those labels now. Otherwise run_test_suite with a label for the current network (assume it is the first network \
 the user named; do not ask), ask the user to switch and end your turn; when they reply (e.g. \
 "พร้อม"), run_test_suite with the other label and the same target, then compare_snapshots. \
 Remind the user to test from the same spot and close in time. Use list_snapshots to reuse saved \
@@ -83,6 +83,8 @@ Do not reply only about the last or failed tool.
 - Read every tool result before you reply. Never ask the user something a tool already answered \
 (after wifi_info you already know Wi-Fi vs cable, signal and band). If a core tool can answer a \
 question, call it instead of asking the user.
+- Never invent a server name or use example domains. If the user did not name a server, ask \
+once, or measure without a target (run_test_suite and segment_latency work without one).
 - Every number you state must come from a tool result. Copy numbers exactly with their units; \
 do not calculate new numbers yourself (use compare_snapshots to compare). Never invent numbers.
 - Thai wording: keep latency, jitter, packet loss, ping, DNS in English. A packet is แพ็กเก็ต, \
@@ -100,6 +102,12 @@ rules of networks the user does not manage (dorm, work). Suggest legitimate opti
 a report for the network admin.
 """
 
+# โดเมนที่ RFC 2606 สงวนไว้เป็นตัวอย่าง — ไม่มีเซิร์ฟเวอร์จริง (โมเดลชอบแต่ง game-server.example.com)
+PLACEHOLDER = re.compile(r"(^|\.)(example\.(com|net|org)|example|invalid)$")
+INVENTED = (
+    "Skipped: '{target}' looks invented (a reserved example domain the user never typed). "
+    "Never invent a server name: ask the user which server or game, or measure without a target."
+)
 SWITCH_FIRST = (
     "Skipped: '{done}' was already measured in this message, so the user is still on that "
     "network. Ask the user to switch to '{label}' and end your turn; measure it after they reply."
@@ -324,6 +332,9 @@ class ChatSession:
         if seen[key] >= REPEAT_LIMIT:
             return self._reply(tc.id, "Already ran this with the same arguments. "
                                       "Use the earlier result.")
+        if self._invented(args.get("target")):
+            self._record_tool(name, args, "skipped", "ชื่อปลายทางถูกแต่งขึ้น (ผู้ใช้ไม่ได้พิมพ์)")
+            return self._reply(tc.id, INVENTED.format(target=args["target"]))
         if name == "run_test_suite":  # 2 เครือข่ายใน turn เดียว = ผู้ใช้ยังไม่ได้สลับ → ผลเทียบหลอก
             label = str(args.get("label", "")).strip()
             if self.suite_label not in (None, label):
@@ -343,6 +354,14 @@ class ChatSession:
             return self._reply(tc.id, f"ERROR: {name} failed: {type(e).__name__}: {e}")
         self._record_tool(name, args, result.status, result.summary, result.data)
         self._reply(tc.id, result.model_dump_json(exclude={"raw", "duration_ms"}))
+
+    def _invented(self, target: object) -> bool:
+        """target เป็นโดเมนตัวอย่างที่ผู้ใช้ไม่เคยพิมพ์เอง = โมเดลแต่ง (พิมพ์เอง = ตั้งใจวัดจริง)"""
+        if not isinstance(target, str):
+            return False
+        host = target.strip().lower().rstrip(".")
+        typed = " ".join(e["text"].lower() for e in self.transcript if e["kind"] == "user")
+        return bool(PLACEHOLDER.search(host)) and host not in typed
 
     def _record_tool(self, name: str, args: dict, status: str, summary: str,
                      data: dict | None = None) -> None:

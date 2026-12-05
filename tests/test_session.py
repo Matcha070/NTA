@@ -166,7 +166,7 @@ def test_same_call_third_time_reuses_result(ran):
 
 
 def test_tool_limit_then_summary_without_tools(ran):
-    many = [call(("ping_host", {"target": f"h{i}.example"})) for i in range(MAX_CALLS_PER_TURN + 3)]
+    many = [call(("ping_host", {"target": f"h{i}.test"})) for i in range(MAX_CALLS_PER_TURN + 3)]
     s = session(*many[:MAX_CALLS_PER_TURN], say("สรุปจากที่มี"))
     assert s.ask("วัดทุกอย่าง") == "สรุปจากที่มี"
     assert len(ran) == MAX_CALLS_PER_TURN == 15
@@ -176,7 +176,7 @@ def test_tool_limit_then_summary_without_tools(ran):
 
 
 def test_extra_calls_in_one_message_beyond_limit_are_skipped(ran):
-    batch = call(*[("ping_host", {"target": f"h{i}.example"}) for i in range(MAX_CALLS_PER_TURN + 2)])
+    batch = call(*[("ping_host", {"target": f"h{i}.test"}) for i in range(MAX_CALLS_PER_TURN + 2)])
     s = session(batch, say("สรุป"))
     s.ask("วัดรวดเดียว")
     assert len(ran) == MAX_CALLS_PER_TURN
@@ -521,6 +521,7 @@ def test_system_prompt_has_the_lessons_from_real_runs():
     # eval "ping 1.1.1.1 หน่อย": เรียก tool เกินทุกรอบ + ลืมผล ping 1/4
     assert "run only the tool that answers it" in SYSTEM_PROMPT
     assert "Answer what the user asked first" in SYSTEM_PROMPT
+    assert "Never invent a server name" in SYSTEM_PROMPT
 
 
 SUITE_DORM = ("run_test_suite", {"label": "หอ", "target": "example-game.test"})
@@ -544,6 +545,32 @@ def test_next_message_can_measure_the_other_network(ran):
     s.ask("เทียบหอกับ hotspot")
     s.ask("พร้อม")
     assert [kw["label"] for _, kw in ran] == ["หอ", "hotspot"]
+
+
+FAKE_SERVER = ("run_test_suite", {"label": "หอ", "target": "game-server.example.com"})
+
+
+def test_invented_placeholder_target_is_not_run(ran):
+    """ลองจริง: ผู้ใช้ไม่ได้บอกเซิร์ฟเวอร์ → โมเดลแต่ง game-server.example.com แล้วโทษ DNS ของเครื่อง"""
+    s = session(call(FAKE_SERVER), say("เล่นเกมอะไรครับ"))
+    s.ask("เน็ตหอกับ hotspot อันไหนเล่นเกมดีกว่า")
+    assert ran == []
+    assert "invented" in tool_replies(s)[0]
+    assert s.transcript[-2]["status"] == "skipped"
+
+
+@pytest.mark.parametrize("target", ["x.example", "game.invalid", "EXAMPLE.NET.", "a.example.org"])
+def test_other_placeholder_domains(ran, target):
+    s = session(call(("ping_host", {"target": target})), say("ok"))
+    s.ask("ping เกมหน่อย")
+    assert ran == []
+
+
+@pytest.mark.parametrize("target", ["example.com", "github.com", "myexample.com", "1.1.1.1"])
+def test_real_or_user_typed_targets_still_run(ran, target):
+    s = session(call(("ping_host", {"target": target})), say("ok"))
+    s.ask("ping example.com หน่อย")  # ผู้ใช้พิมพ์ example.com เอง = ตั้งใจวัดเว็บนั้นจริง
+    assert [kw["target"] for _, kw in ran] == [target]
 
 
 def test_compare_saved_results_without_enabling_a_group(ran):
