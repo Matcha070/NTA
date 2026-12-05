@@ -17,7 +17,7 @@ runner = CliRunner()
 @pytest.fixture
 def chat(monkeypatch):
     """Ollama พร้อมเสมอ + ทุก session ใช้ LLM ปลอมที่ตอบตาม replies"""
-    state = {"replies": [], "sessions": [], "checked": []}
+    state = {"replies": [], "sessions": [], "checked": [], "context": [], "ps": []}
 
     def fake_check(settings, transport=None):
         state["checked"].append(settings.model)
@@ -30,8 +30,13 @@ def chat(monkeypatch):
         state["sessions"].append(s)
         return s
 
+    def fake_context(settings, transport=None):  # /api/ps ปลอม — ไม่ยิง Ollama จริงในเทส
+        state["ps"].append(settings.model)
+        return state["context"].pop(0) if state["context"] else None
+
     monkeypatch.setattr(cli, "check_llm", fake_check)
     monkeypatch.setattr(cli, "make_session", fake_make)
+    monkeypatch.setattr(cli, "loaded_context", fake_context)
     return state
 
 
@@ -240,3 +245,39 @@ def test_ctrl_c_cancels_only_that_question(chat):
     assert roles == ["system", "user", "assistant"]  # คำถามที่ยกเลิกถูกตัดออกจากความจำ
     texts = [e.get("text") for e in chat["sessions"][0].transcript]
     assert texts == ["คำถามใหม่", "ตอบคำถามใหม่"]  # และจากบันทึกที่ /save ด้วย
+
+
+# ---------- เตือนเมื่อ context จริงของ Ollama น้อยกว่าที่ NTA คิด ----------
+WARN = "Ollama ให้ context จริงแค่"
+
+
+def test_warns_at_start_when_ollama_context_is_smaller(chat):
+    chat["context"] = [4096]  # โมเดลโหลดอยู่แล้ว
+    chat["replies"] = [say("สวัสดีครับ")]
+    out = runner.invoke(app, ["chat"], input="หวัดดี\n/exit\n")
+    assert out.output.count(WARN) == 1  # เตือนครั้งเดียว
+    assert "OLLAMA_CONTEXT_LENGTH=8192" in out.output
+    assert chat["ps"] == ["qwen3:8b"]  # รู้แล้ว ไม่ตรวจซ้ำทุกข้อความ
+
+
+def test_not_loaded_yet_checks_again_after_the_first_answer(chat):
+    chat["context"] = [None, 4096]  # ข้อความแรกทำให้ Ollama โหลดโมเดล
+    chat["replies"] = [say("ตอบ 1"), say("ตอบ 2")]
+    out = runner.invoke(app, ["chat"], input="ถาม 1\nถาม 2\n/exit\n")
+    assert out.output.count(WARN) == 1
+    assert out.output.index("ตอบ 1") < out.output.index(WARN) < out.output.index("ตอบ 2")
+    assert chat["ps"] == ["qwen3:8b", "qwen3:8b"]
+
+
+def test_no_warning_when_context_is_enough(chat):
+    chat["context"] = [8192]
+    chat["replies"] = [say("สวัสดีครับ")]
+    out = runner.invoke(app, ["chat"], input="หวัดดี\n/exit\n")
+    assert WARN not in out.output
+
+
+def test_switching_model_checks_context_again(chat):
+    chat["context"] = [8192, 4096]
+    out = runner.invoke(app, ["chat"], input="/model llama3.1:8b\n/exit\n")
+    assert chat["ps"] == ["qwen3:8b", "llama3.1:8b"]
+    assert out.output.count(WARN) == 1

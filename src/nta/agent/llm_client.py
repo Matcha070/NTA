@@ -6,6 +6,8 @@
 - ไม่มี tag = ":latest" (llama3.1 == llama3.1:latest)
 - พังแบบไหนก็บอก "วิธีแก้" + ทางเลือกที่ไม่ใช้ AI (nta check --summary)
 - NTA ไม่ดาวน์โหลดโมเดลให้เอง (ไฟล์หลาย GB) — แค่บอกคำสั่งให้ผู้ใช้รันเอง
+- GET /api/ps = โมเดลที่โหลดอยู่ + context_length ที่ใช้จริง → เทียบกับ NTA_CONTEXT_LENGTH
+  (เจอจริง: Ollama ให้ 4096 แต่ NTA คิดว่า 8192 → ตัวบีบ context เริ่มช้าเกินไป)
 """
 
 from dataclasses import dataclass, field
@@ -68,3 +70,36 @@ def check_llm(settings: Settings, transport: httpx.BaseTransport | None = None) 
             models,
         )
     return Health(True, f"Ollama พร้อม — โมเดล {settings.model}", models)
+
+
+def loaded_context(settings: Settings, transport: httpx.BaseTransport | None = None) -> int | None:
+    """GET {host}/api/ps → context ที่โมเดลซึ่งโหลดอยู่ใช้จริง (คอลัมน์ CONTEXT ของ `ollama ps`)
+
+    None = ยังไม่รู้: โมเดลยังไม่ถูกโหลด / ตรวจไม่ได้ / LLM นอกเครื่อง — เป็นแค่คำแนะนำ เลยไม่ล่ม
+    """
+    if not settings.is_local:
+        return None
+    try:
+        with httpx.Client(transport=transport or _transport(), timeout=TIMEOUT_S) as client:
+            response = client.get(f"{settings.host}/api/ps")
+        response.raise_for_status()
+        wanted = _full_name(settings.model)
+        for m in response.json().get("models", []):
+            if _full_name(m["name"]) == wanted:
+                return int(m["context_length"])
+    except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+    return None
+
+
+def context_warning(settings: Settings, actual: int | None) -> str | None:
+    """Ollama ให้ context น้อยกว่าที่ NTA คิด → ข้อความเตือน + วิธีแก้ · พอ/ไม่รู้ = None"""
+    if actual is None or actual >= settings.context_length:
+        return None
+    return (
+        f"⚠️ Ollama ให้ context จริงแค่ {actual} token แต่ NTA ตั้งไว้ {settings.context_length} "
+        f"(NTA_CONTEXT_LENGTH) — แชทยาวๆ ข้อความเก่าจะถูกตัดทิ้งเงียบๆ ก่อน NTA ทันบีบ\n"
+        f"   แก้: ปิด Ollama แล้วเปิดใหม่ด้วย OLLAMA_CONTEXT_LENGTH={settings.context_length} "
+        f"(เช่น $env:OLLAMA_CONTEXT_LENGTH=\"{settings.context_length}\"; ollama serve) "
+        f"· หรือตั้ง NTA_CONTEXT_LENGTH={actual} ให้ตรงกับของจริง"
+    )

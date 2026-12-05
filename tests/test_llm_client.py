@@ -3,7 +3,7 @@
 import httpx
 import pytest
 
-from nta.agent.llm_client import check_llm
+from nta.agent.llm_client import check_llm, context_warning, loaded_context
 from nta.settings import Settings
 
 LOCAL = Settings()  # http://localhost:11434/v1, qwen3:8b
@@ -80,3 +80,60 @@ def test_remote_provider_skips_ollama_check():
     h = check_llm(Settings(base_url="https://api.example.com/v1"), httpx.MockTransport(boom))
     assert h.ok
     assert "ข้าม" in h.message
+
+
+# ---------- context ที่ Ollama ใช้จริง (GET /api/ps) ----------
+def ps_server(*loaded, seen=None):
+    """loaded = (ชื่อ, context_length) ของโมเดลที่โหลดอยู่ — รูปแบบเดียวกับ Ollama 0.40 จริง"""
+    def handler(request: httpx.Request) -> httpx.Response:
+        if seen is not None:
+            seen.append(str(request.url))
+        return httpx.Response(200, json={"models": [
+            {"name": n, "model": n, "context_length": ctx, "runner": "llamacpp"}
+            for n, ctx in loaded]})
+
+    return httpx.MockTransport(handler)
+
+
+def test_loaded_context_reads_api_ps():
+    seen = []
+    assert loaded_context(LOCAL, ps_server(("llama3.1:latest", 2048), ("qwen3:8b", 4096),
+                                           seen=seen)) == 4096
+    assert seen == ["http://localhost:11434/api/ps"]
+
+
+def test_loaded_context_model_without_tag_means_latest():
+    assert loaded_context(Settings(model="llama3.1"), ps_server(("llama3.1:latest", 8192))) == 8192
+
+
+def test_model_not_loaded_yet_is_unknown():
+    assert loaded_context(LOCAL, ps_server()) is None  # ยังไม่โหลด = ยังไม่มีป้ายให้อ่าน
+
+
+@pytest.mark.parametrize("transport", [
+    failing(httpx.ConnectError),
+    httpx.MockTransport(lambda r: httpx.Response(500)),
+    httpx.MockTransport(lambda r: httpx.Response(200, text="<html>")),
+    httpx.MockTransport(lambda r: httpx.Response(200, json={"models": [{"name": "qwen3:8b"}]})),
+])
+def test_cannot_tell_is_unknown_not_a_crash(transport):
+    assert loaded_context(LOCAL, transport) is None  # แค่คำแนะนำ — ตรวจไม่ได้ก็เงียบไว้
+
+
+def test_remote_provider_has_no_api_ps():
+    def boom(request):
+        raise AssertionError("ต้องไม่ยิง /api/ps ไป provider นอกเครื่อง")
+
+    assert loaded_context(Settings(base_url="https://api.example.com/v1"),
+                          httpx.MockTransport(boom)) is None
+
+
+def test_warning_when_ollama_gives_less_than_nta_expects():
+    note = context_warning(Settings(context_length=8192), 4096)
+    assert "4096" in note and "8192" in note
+    assert "OLLAMA_CONTEXT_LENGTH=8192" in note  # บอกวิธีแก้
+
+
+@pytest.mark.parametrize("actual", [8192, 32768, None])
+def test_no_warning_when_enough_or_unknown(actual):
+    assert context_warning(Settings(context_length=8192), actual) is None

@@ -13,7 +13,7 @@ from rich.markdown import Markdown
 from rich.markup import escape
 
 from nta import __version__
-from nta.agent.llm_client import FALLBACK, check_llm
+from nta.agent.llm_client import FALLBACK, check_llm, context_warning, loaded_context
 from nta.agent.session import ChatSession
 from nta.check import DEFAULT_TARGET, run_check, tally
 from nta.confirm import confirm, needs_confirm
@@ -275,6 +275,19 @@ def _chat_command(text: str, session: ChatSession) -> ChatSession | None:
     return session
 
 
+def _check_context(settings: Settings) -> str | None:
+    """อ่าน context จริงจาก Ollama · น้อยกว่าที่ NTA คิด = เตือน
+
+    คืนชื่อโมเดลเมื่อตรวจได้แล้ว · None = โมเดลยังไม่ถูกโหลด → ตรวจใหม่หลังคำตอบถัดไป
+    """
+    actual = loaded_context(settings)
+    if actual is None:
+        return None
+    if note := context_warning(settings, actual):
+        console.print(note, style="yellow", markup=False)
+    return settings.model
+
+
 @app.command("chat")
 def chat_cmd(
     model: str | None = typer.Option(None, "--model", "-m", help="ชื่อโมเดล (แทน NTA_MODEL)"),
@@ -301,7 +314,10 @@ def chat_cmd(
     console.print(CHAT_HELP, markup=False, style="dim")
 
     session = _new_session(settings, explain=explain)
+    checked = None  # โมเดลที่ตรวจ context แล้ว (ตอนเริ่ม · หลังคำตอบแรก · หลัง /model)
     while True:
+        if checked != session.settings.model:
+            checked = _check_context(session.settings)
         try:
             text = console.input("\n[bold cyan]คุณ ›[/bold cyan] ").strip()
         except (EOFError, KeyboardInterrupt):
