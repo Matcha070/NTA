@@ -73,6 +73,17 @@ def test_capped_is_noted():
     assert "เพดาน" in r.summary
 
 
+@pytest.mark.parametrize(("down_cap", "up_cap", "arrow", "mb"), [
+    (True, False, "↓", "250 MB"),
+    (False, True, "↑", "50 MB"),  # eval: upload เร็วมากชนเพดาน · AI อ่านเป็น data cap ของ ISP
+])
+def test_cap_note_says_which_direction_and_that_it_is_ntas_own_limit(down_cap, up_cap, arrow, mb):
+    r = summarize_bandwidth(phase(1.6, capped=down_cap), phase(1000, seconds=0.4, capped=up_cap))
+    note = r.summary.split("ℹ️")[1]
+    assert arrow in note and mb in note
+    assert "NTA" in note and "ไม่ใช่ ISP" in note
+
+
 # ---------- measure (server ปลอม) ----------
 @pytest.fixture
 def small(monkeypatch):

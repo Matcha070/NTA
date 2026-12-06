@@ -75,8 +75,9 @@ DNS IP does not connect, the cause is wrong DNS. Never conclude from ping and DN
 - Slow / high ping / lag: measure segment by segment (segment_latency): A Wi-Fi/LAN, B ISP, \
 C distance/server. Check wifi_info and network_usage early.
 - Ping jumps only while someone downloads or uploads: run bufferbloat_test.
-- Games: check UDP/NAT with stun_nat_check when matchmaking or voice chat is a problem. Never \
-state a NAT type or UDP result you did not measure.
+- Games: lag, warping or stutter is latency/jitter — measure segments with segment_latency \
+first; NAT does not cause lag. Check UDP/NAT with stun_nat_check only when the game, \
+matchmaking or voice chat cannot connect. Never state a NAT type or UDP result you did not measure.
 - Comparing networks (e.g. dorm Wi-Fi vs phone hotspot): if the user says both are already \
 measured, call compare_snapshots with those labels now. Otherwise: Ask which network the user \
 is on now unless they already said (the Wi-Fi name cannot tell a dorm from a hotspot), and end \
@@ -152,7 +153,12 @@ SYMPTOM_GROUPS = {
     "performance": re.compile(
         r"ช้า|กระตุก|วาร์ป|แลค|แล็ก|\blag|ปิง(สูง|พุ่ง|เยอะ|ขึ้น)|jitter|ความเร็ว|speed|โหลด"
         r"|bufferbloat", re.IGNORECASE),
-    "nat": re.compile(r"เกม|game|voice|udp|\bnat\b|discord|matchmaking", re.IGNORECASE),
+    # NAT มีผลแค่ "ต่อติดไหม" ไม่ทำให้กระตุก → "เกม" อย่างเดียวไม่เปิด (eval รอบ 2: lan_jitter
+    # "เล่นเกมแล้ววาร์ป" เปิด nat → AI ตรวจ NAT แทนแยกช่วง แล้วสรุปว่าเน็ตปกติ)
+    "nat": re.compile(
+        r"voice|udp|\bnat\b|discord|matchmaking|หาห้อง"
+        r"|(เกม|game).*(ต่อไม่ติด|ต่อไม่ได้|เข้าไม่ได้|เชื่อมต่อไม่ได้)|(เข้า|ต่อ)(เกม|game)\S*ไม่ได้",
+        re.IGNORECASE),
 }
 SWITCH_FIRST = (
     "Skipped: '{done}' was already measured in this message, so the user is still on that "

@@ -153,6 +153,19 @@ def test_symptom_words_open_the_matching_groups_before_asking(ran, text, groups,
     assert tool in tool_names(s.client.requests[0])
 
 
+@pytest.mark.parametrize(("text", "nat"), [
+    # eval รอบ 2: "เกม" อย่างเดียวเปิด nat → AI ตรวจ NAT แทนแยกช่วง แล้วบอกว่าเน็ตปกติ
+    ("เน็ตกระตุกเป็นพักๆ เล่นเกมแล้ววาร์ปบ่อย", False),  # NAT ไม่ทำให้กระตุก
+    ("เกมต่อไม่ติดเลย", True),
+    ("เข้าเกมไม่ได้ แต่เว็บปกติ", True),
+    ("เกมหาห้องไม่เจอ", True),
+])
+def test_nat_opens_only_when_a_game_cannot_connect(ran, text, nat):
+    s = session(say("ok"))
+    s.ask(text)
+    assert ("nat" in s.groups) is nat
+
+
 def test_no_symptom_words_keep_the_menu_small(ran):
     s = session(say("ok"))
     s.ask("IP ของเครื่องผมคืออะไร")

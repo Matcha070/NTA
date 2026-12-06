@@ -177,8 +177,12 @@ def summarize_bandwidth(down: dict, up: dict, duration_ms: int = 0) -> ToolResul
         status = "warn" if problems else "pass"
         if problems:
             summary += " ⚠️ " + ", ".join(problems)
-        if down.get("capped") or up.get("capped"):
-            summary += " · ℹ️ ถึงเพดาน data ก่อนครบเวลา (ความเร็วจริงอาจสูงกว่านี้เล็กน้อย)"
+        # บอกทิศ + บอกว่าเป็นเพดานของ NTA เอง — eval: "ถึงเพดาน data" เฉยๆ AI อ่านเป็น data cap ของ ISP
+        caps = [f"{arrow} {cap // 1_000_000} MB" for arrow, phase, cap in
+                (("↓", down, DOWN_CAP_BYTES), ("↑", up, UP_CAP_BYTES)) if phase.get("capped")]
+        if caps:
+            summary += (f" · ℹ️ {', '.join(caps)}: หยุดวัดก่อนครบเวลาเพราะครบเพดาน data ที่ NTA "
+                        "ตั้งเองกันเปลืองเน็ต (ไม่ใช่ ISP จำกัด) — ทิศนั้นจริงอาจเร็วกว่านี้เล็กน้อย")
 
     return ToolResult(
         tool=TOOL,
