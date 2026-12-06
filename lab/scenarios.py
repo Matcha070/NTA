@@ -3,7 +3,8 @@
 รันบนเครื่องเรา (ไม่ใช่ใน container) ตอน lab เปิดอยู่:
   .\\.venv\\Scripts\\python.exe lab/scenarios.py list            ดูรายการ + เฉลย
   .\\.venv\\Scripts\\python.exe lab/scenarios.py apply dns_down  ทำให้พัง (reset ก่อนเสมอ = พังทีละอย่าง)
-  .\\.venv\\Scripts\\python.exe lab/scenarios.py reset           คืนสภาพปกติ
+  .\\.venv\\Scripts\\python.exe lab/scenarios.py reset           คืนสภาพปกติ (กลับมาใช้เน็ตหอด้วย)
+  .\\.venv\\Scripts\\python.exe lab/scenarios.py switch hotspot  สลับ client ไป hotspot (compare_two)
 
 - ทุกคำสั่งเป็น list ส่งให้ docker ตรงๆ (ไม่มี shell) · แตะแค่ container ชื่อ nta-lab-*
 - เครื่องมือที่ใช้: tc netem (หน่วง/กระตุก/หลุด) · iptables chain LABFAULT (ทิ้ง packet)
@@ -17,6 +18,8 @@ from dataclasses import dataclass
 
 PREFIX = "nta-lab-"
 CLIENT_IP, LAN_GW, DNS_IP = "192.168.50.10", "192.168.50.1", "192.168.50.53"
+HOTSPOT_GW = "192.168.50.2"  # เครือข่ายที่ 2 (แย่ถาวร) — ดู service hotspot ใน docker-compose.yml
+NETWORKS = {"home": LAN_GW, "hotspot": HOTSPOT_GW}  # switch = เปลี่ยน default gateway ของ client
 WAN_GW, WEB_IP, GAME_IP = "198.51.100.1", "198.51.100.80", "198.51.100.70"
 HOSTS = "/etc/lab/hosts"  # dnsmasq อ่านไฟล์นี้ก่อนถามต่อ (--addn-hosts)
 TIMEOUT_S = 30
@@ -211,6 +214,15 @@ def apply(name: str) -> Scenario:
     return scenario
 
 
+def switch_step(network: str) -> Step:
+    """สลับ client ไปเครือข่าย home (หอ) หรือ hotspot — แบบกดเปลี่ยน Wi-Fi"""
+    return ex("client", "ip", "route", "replace", "default", "via", NETWORKS[network])
+
+
+def switch(network: str) -> None:
+    run_steps((switch_step(network),), strict=True)
+
+
 def main(argv: list[str]) -> int:
     if argv[:1] == ["list"]:
         for name, s in SCENARIOS.items():
@@ -219,6 +231,13 @@ def main(argv: list[str]) -> int:
     if argv[:1] == ["reset"]:
         reset()
         print("✅ lab กลับเป็นปกติ")
+        return 0
+    if len(argv) == 2 and argv[0] == "switch":
+        if argv[1] not in NETWORKS:
+            print(f"ไม่รู้จักเครือข่าย: {argv[1]} (มี: {', '.join(NETWORKS)})")
+            return 2
+        switch(argv[1])
+        print(f"🔀 client ใช้ {argv[1]} (gateway {NETWORKS[argv[1]]}) แล้ว")
         return 0
     if len(argv) == 2 and argv[0] == "apply":
         if argv[1] not in SCENARIOS:

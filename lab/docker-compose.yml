@@ -3,7 +3,8 @@
 #                    lan 192.168.50.0/24                 wan 198.51.100.0/24
 #  [client .10: NTA] ──┐                          ┌── [inet .10: 1.1.1.1, 8.8.8.8, 9.9.9.9 = DNS สาธารณะ]
 #  [dns .53] ──────────┼──── [router .1 / .1] ────┼── [web .80: web.lab.test (http + https)]
-#  [ollama-proxy .5] ──┘                          └── [gameserver .70: game.lab.test]
+#  [ollama-proxy .5] ──┤                          └── [gameserver .70: game.lab.test]
+#                      └──── [hotspot .2 / .2] ───┘  (เครือข่ายที่ 2 ที่แย่กว่า · compare_two)
 #        └─ hostlink → Ollama บนเครื่องเรา (port 11434 เท่านั้น)
 #
 # - ไม่ออกเน็ตจริงเพราะ route ที่เราจัดเอง: ทุกเครื่องมี default route ไปที่ router ของ lab
@@ -48,6 +49,34 @@ services:
         iptables -N LABFAULT && iptables -A FORWARD -j LABFAULT
         # เส้นทางไป "อินเทอร์เน็ต" ของ lab
         for ip in 1.1.1.1 8.8.8.8 9.9.9.9; do ip route add $$ip/32 via 198.51.100.10; done
+        exec sleep infinity
+
+  # "hotspot มือถือ" = เครือข่ายที่ 2 สำหรับ compare_two (เทียบหอ vs hotspot)
+  # อยู่วง lan เดียวกับ router แต่เป็นประตูอีกบาน: client สลับ = เปลี่ยน default gateway .1 ↔ .2
+  # (scenarios.py switch hotspot|home) · ไม่แยกวงใหม่ เพราะ client ต้องอยู่ lan เพื่อคุยกับ Ollama
+  # แย่ถาวร: ฝั่ง lan (สัญญาณมือถือ) หน่วง+กระตุก+หลุด · ฝั่ง wan (เน็ตมือถือ) หน่วงเพิ่ม
+  # scenarios.py reset ไม่แตะตัวนี้ → hotspot แย่เสมอ ส่วนหอดีเสมอ (ถ้าไม่ได้ apply อะไร)
+  hotspot:
+    <<: *netbox
+    hostname: hotspot
+    sysctls:
+      net.ipv4.ip_forward: 1
+    networks:
+      lan: {ipv4_address: 192.168.50.2}
+      wan: {ipv4_address: 198.51.100.2}
+    command:
+      - sh
+      - -c
+      - |
+        set -e
+        ip route del default
+        # NAT ของตัวเอง → ออกเน็ตด้วยเลข .2 ขากลับจึงย้อนผ่าน hotspot (ไม่ใช่ router ของหอ)
+        iptables -t nat -A POSTROUTING -s 192.168.50.0/24 ! -d 192.168.50.0/24 -j MASQUERADE
+        for ip in 1.1.1.1 8.8.8.8 9.9.9.9; do ip route add $$ip/32 via 198.51.100.10; done
+        # หาชื่อ interface จากเลข IP (eth0/eth1 สลับกันได้ทุกครั้งที่สร้าง)
+        dev_of() { ip -o -4 addr show | awk -v ip="$$1" '$$4 ~ "^"ip"/" {print $$2}'; }
+        tc qdisc replace dev "$$(dev_of 192.168.50.2)" root netem delay 30ms 15ms loss 2%
+        tc qdisc replace dev "$$(dev_of 198.51.100.2)" root netem delay 40ms 10ms
         exec sleep infinity
 
   # "อินเทอร์เน็ต": สวมเลข 1.1.1.1 / 8.8.8.8 / 9.9.9.9 และเป็น DNS สาธารณะของ lab
@@ -167,6 +196,8 @@ services:
       lan: {ipv4_address: 192.168.50.10}
     volumes:
       - pki:/pki:ro
+      # ผู้ใช้ปลอมของ run_eval.py — ผูกแค่ไฟล์เดียว อ่านอย่างเดียว (แก้ไฟล์แล้วไม่ต้อง build ใหม่)
+      - ./eval_driver.py:/lab/eval_driver.py:ro
 
   # ทางเดียวที่ออกจาก lab ได้: ส่งต่อเฉพาะ port 11434 ไป Ollama บนเครื่องเรา
   # (Ollama ยังฟังแค่ 127.0.0.1 — Docker Desktop พาไปถึงผ่าน host.docker.internal)

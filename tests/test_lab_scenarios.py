@@ -113,3 +113,21 @@ def test_main_list_shows_every_scenario_with_its_answer(capsys):
     out = capsys.readouterr().out
     for name, s in sc.SCENARIOS.items():
         assert name in out and s.cause in out
+
+
+# ---------- compare_two: สลับเครือข่าย หอ ↔ hotspot ----------
+def test_switch_changes_only_the_client_default_gateway():
+    for network, gw in (("home", sc.LAN_GW), ("hotspot", sc.HOTSPOT_GW)):
+        assert sc.commands([sc.switch_step(network)], fake_dev) == [(
+            ["docker", "exec", "nta-lab-client-1", "ip", "route", "replace", "default", "via", gw],
+            None,
+        )]
+
+
+def test_reset_brings_the_client_back_home():
+    assert sc.switch_step("home") in sc.RESET
+
+
+def test_main_switch_rejects_unknown_network(capsys):
+    assert sc.main(["switch", "cafe"]) == 2
+    assert "hotspot" in capsys.readouterr().out
