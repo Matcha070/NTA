@@ -111,6 +111,15 @@ def test_limit_is_kept_between_1_and_3(tmp_path, limit, most):
     assert len(kb.search("ปิง", kb.load(tmp_path), limit=limit)) == most
 
 
+def test_pages_do_not_name_tools(pages):
+    # ลองจริง: หน้า kb มี ping_host / stun_nat_check → โมเดลลอกไปบอกผู้ใช้ (ผู้ใช้เรียกเองไม่ได้)
+    from nta.agent.tool_schemas import SCHEMAS
+
+    for p in pages:
+        text = f"{p.title}\n{p.summary}\n{p.body}"
+        assert not [n for n in SCHEMAS if n in text], p.slug
+
+
 # คำถามแบบที่คนพิมพ์จริง → หน้าที่ควรได้อันดับ 1 (กันหน้าใหม่มาแย่งอันดับ)
 @pytest.mark.parametrize("question, top", [
     ("ปิงคืออะไร", "latency"),

@@ -8,12 +8,12 @@
 - **symmetric:** เปลี่ยนช่องใหม่ทุกครั้งที่คุยกับคนใหม่ → เพื่อนข้างนอกหาทางเข้าหาเราไม่ถูก
 
 ## ดูยังไงใน NTA
-- `stun_nat_check`: ถาม STUN server หลายตัวว่า "โลกเห็น IP:port ของเราเป็นอะไร" — เห็นตรงกัน = cone (ดี) · ไม่ตรง = symmetric (เข้มงวด)
+- `nta perf` ข้อ NAT (หรือบอกในแชทว่า "เกมบอก NAT Strict"): NTA ถาม STUN server หลายตัวว่า "โลกเห็น IP:port ของเราเป็นอะไร" — เห็นตรงกัน = cone (ดี) · ไม่ตรง = symmetric (เข้มงวด)
 - ในเกมมักเรียก Open / Moderate / Strict — โดยประมาณ cone ≈ Open/Moderate, symmetric ≈ Strict
 
 ## CGNAT / Double NAT
 หอและเน็ตมือถือมักทำ NAT ซ้อนหลายชั้น → NAT มักเข้มงวด
-STUN มองไม่เห็น CGNAT → ดู traceroute ว่ามี hop เป็น `100.64.x.x` ถึง `100.127.x.x` ไหม
+STUN มองไม่เห็น CGNAT → ดูเส้นทางด้วย `tracert 1.1.1.1` (Windows) ว่ามี hop เป็น `100.64.x.x` ถึง `100.127.x.x` ไหม
 
 ## ลองทำอะไรได้
 - router ของเราเอง: เปิด UPnP ในหน้าตั้งค่า router
