@@ -1,0 +1,87 @@
+# NTA Network Lab (Phase 6) — เครือข่ายจำลองที่ปิดตาย ไม่ออกเน็ตจริง
+#
+#  [probe/client] ── lan 192.168.50.0/24 ── [router .1] ── wan 198.51.100.0/24 ── [inet: 1.1.1.1, 8.8.8.8]
+#
+# - ไม่ออกเน็ตจริงเพราะ route ที่เราจัดเอง: ทุกเครื่องมี default route ไปที่ router ของ lab
+#   และ router ไม่มี default route เลย (ลบของ Docker ทิ้ง) → ไปได้แค่ 1.1.1.1 / 8.8.8.8 / wan
+#   ไม่ใช้ `internal: true` เพราะ Docker ทิ้งทุก packet ที่ปลายทางอยู่นอกวงตัวเอง
+#   (ลองแล้ว: ping 1.1.1.1 ไม่ผ่านแม้ route ถูก)
+# - Docker จองเลข gateway ของแต่ละวงไว้ใช้เอง → ย้ายไป .254 เพื่อให้ router ได้ .1 เหมือนบ้านจริง
+# - wan ใช้ 198.51.100.0/24 (TEST-NET-2: เลขสำหรับเอกสาร ไม่มีใครใช้จริงบนเน็ต)
+# - 1.1.1.1 / 8.8.8.8 ใน lab = container "inet" ที่สวมเลขนี้ — มีผลเฉพาะใน Docker ตอน lab เปิดอยู่
+#   (NTA เลยรันได้โดยไม่ต้องแก้โค้ด: ping 1.1.1.1 ก็ถึง "อินเทอร์เน็ต" ของ lab)
+#
+# ใช้: docker compose -f lab/docker-compose.yml up -d --build   ·   ปิด: ... down
+
+name: nta-lab
+
+x-netbox: &netbox
+  build: ./netbox
+  image: nta-lab/netbox
+  cap_add: [NET_ADMIN]  # ให้ตั้ง route / iptables / tc ใน container ตัวเองได้ (ไม่กระทบเครื่องจริง)
+  init: true
+
+services:
+  router:
+    <<: *netbox
+    hostname: router
+    sysctls:
+      net.ipv4.ip_forward: 1  # ส่งต่อ packet ระหว่าง lan กับ wan = หน้าที่หลักของ router
+    networks:
+      lan: {ipv4_address: 192.168.50.1}
+      wan: {ipv4_address: 198.51.100.1}
+    command:
+      - sh
+      - -c
+      - |
+        set -e
+        # ตัดทางออกเน็ตจริง: Docker ใส่ default route ไปที่ .254 ของมันให้ → ลบทิ้ง
+        # (ลบไม่ได้ = set -e ทำให้ router ล้ม ไม่รันต่อแบบรั่ว)
+        ip route del default
+        # NAT: เครื่องใน lan ออกไปด้วยเลข wan ของ router (แบบ router บ้าน)
+        iptables -t nat -A POSTROUTING -s 192.168.50.0/24 ! -d 192.168.50.0/24 -j MASQUERADE
+        # เส้นทางไป "อินเทอร์เน็ต" ของ lab
+        ip route add 1.1.1.1/32 via 198.51.100.10
+        ip route add 8.8.8.8/32 via 198.51.100.10
+        exec sleep infinity
+
+  inet:
+    <<: *netbox
+    hostname: inet
+    networks:
+      wan: {ipv4_address: 198.51.100.10}
+    command:
+      - sh
+      - -c
+      - |
+        set -e
+        ip addr add 1.1.1.1/32 dev lo
+        ip addr add 8.8.8.8/32 dev lo
+        ip route replace default via 198.51.100.1
+        exec sleep infinity
+
+  # เครื่องทดสอบเส้นทาง (ชั่วคราว) — รอบถัดไปจะเป็น client ที่มี NTA
+  probe:
+    <<: *netbox
+    hostname: probe
+    networks:
+      lan: {ipv4_address: 192.168.50.10}
+    command:
+      - sh
+      - -c
+      - |
+        set -e
+        ip route replace default via 192.168.50.1
+        exec sleep infinity
+
+networks:
+  lan:
+    ipam:
+      config:
+        - subnet: 192.168.50.0/24
+          gateway: 192.168.50.254
+  wan:
+    ipam:
+      config:
+        - subnet: 198.51.100.0/24
+          gateway: 198.51.100.254
