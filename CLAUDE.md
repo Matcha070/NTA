@@ -1,6 +1,6 @@
 # CLAUDE.md — กติกาสำหรับ Claude ในโปรเจค NTA
 
-แผนเต็มอยู่ใน [plan.md](plan.md) — ผู้ใช้ (Matcha) **เป็นมือใหม่ด้าน network** ทำงานแบบ "สอนไปทำไป" (Teach Mode)
+แผนเต็มอยู่ใน [plan.md](plan.md) · ทำถึงไหนแล้วดู [docs/STATUS.md](docs/STATUS.md) (อัปเดตตอนจบแต่ละ Phase) — ผู้ใช้ (Matcha) **เป็นมือใหม่ด้าน network** ทำงานแบบ "สอนไปทำไป" (Teach Mode)
 
 ## สภาพแวดล้อม
 - Windows 11, PowerShell, Python 3.12 ใน `.venv` → รันด้วย `.\.venv\Scripts\python.exe` หรือ `.\.venv\Scripts\nta.exe`
