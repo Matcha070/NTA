@@ -1,6 +1,8 @@
 # NTA Network Lab (Phase 6) — เครือข่ายจำลองที่ปิดตาย ไม่ออกเน็ตจริง
 #
-#  [probe/client] ── lan 192.168.50.0/24 ── [router .1] ── wan 198.51.100.0/24 ── [inet: 1.1.1.1, 8.8.8.8]
+#  [probe/client .10] ─┐                         ┌─ [inet .10: 1.1.1.1, 8.8.8.8, 9.9.9.9 = DNS สาธารณะ]
+#  [dns .53]  ─────────┴ lan 192.168.50.0/24 ── [router .1] ── wan 198.51.100.0/24 ─┼─ [web .80: web.lab.test]
+#                                                         └─ [gameserver .70: game.lab.test]
 #
 # - ไม่ออกเน็ตจริงเพราะ route ที่เราจัดเอง: ทุกเครื่องมี default route ไปที่ router ของ lab
 #   และ router ไม่มี default route เลย (ลบของ Docker ทิ้ง) → ไปได้แค่ 1.1.1.1 / 8.8.8.8 / wan
@@ -41,10 +43,11 @@ services:
         # NAT: เครื่องใน lan ออกไปด้วยเลข wan ของ router (แบบ router บ้าน)
         iptables -t nat -A POSTROUTING -s 192.168.50.0/24 ! -d 192.168.50.0/24 -j MASQUERADE
         # เส้นทางไป "อินเทอร์เน็ต" ของ lab
-        ip route add 1.1.1.1/32 via 198.51.100.10
-        ip route add 8.8.8.8/32 via 198.51.100.10
+        for ip in 1.1.1.1 8.8.8.8 9.9.9.9; do ip route add $$ip/32 via 198.51.100.10; done
         exec sleep infinity
 
+  # "อินเทอร์เน็ต": สวมเลข 1.1.1.1 / 8.8.8.8 / 9.9.9.9 และเป็น DNS สาธารณะของ lab
+  # รู้จักแค่ชื่อในรายการ · ชื่ออื่นตอบ NXDOMAIN (ไม่มีชื่อนี้) เหมือน DNS จริง
   inet:
     <<: *netbox
     hostname: inet
@@ -55,10 +58,60 @@ services:
       - -c
       - |
         set -e
-        ip addr add 1.1.1.1/32 dev lo
-        ip addr add 8.8.8.8/32 dev lo
+        for ip in 1.1.1.1 8.8.8.8 9.9.9.9; do ip addr add $$ip/32 dev lo; done
         ip route replace default via 198.51.100.1
-        exec sleep infinity
+        exec dnsmasq -k --no-resolv --no-hosts --log-queries --log-facility=- \
+          --address=/web.lab.test/198.51.100.80 \
+          --address=/game.lab.test/198.51.100.70 \
+          --address=/connectivitycheck.gstatic.com/198.51.100.80 \
+          --address=/www.msftconnecttest.com/198.51.100.80 \
+          --address=/#/
+
+  # DNS ของบ้าน (เหมือน DNS ที่ router แจก) — ส่งต่อคำถามไป 1.1.1.1 ของ lab
+  # scenario dns_down = หยุดตัวนี้ · wrong_dns = ให้ตัวนี้ตอบ IP ผิด
+  dns:
+    <<: *netbox
+    hostname: dns
+    networks:
+      lan: {ipv4_address: 192.168.50.53}
+    command:
+      - sh
+      - -c
+      - |
+        set -e
+        ip route replace default via 192.168.50.1
+        exec dnsmasq -k --no-resolv --no-hosts --log-queries --log-facility=- --server=1.1.1.1
+
+  web:
+    <<: *netbox
+    hostname: web
+    networks:
+      wan: {ipv4_address: 198.51.100.80}
+    volumes:
+      - ./web/default.conf:/etc/nginx/http.d/default.conf:ro
+    command:
+      - sh
+      - -c
+      - |
+        set -e
+        ip route replace default via 198.51.100.1
+        exec nginx -g 'daemon off;'
+
+  # เซิร์ฟเวอร์เกม: echo ทั้ง TCP/UDP port 7777 แต่ไม่ตอบ ping (แบบเซิร์ฟเวอร์เกมจริงหลายเจ้า)
+  gameserver:
+    <<: *netbox
+    hostname: gameserver
+    networks:
+      wan: {ipv4_address: 198.51.100.70}
+    command:
+      - sh
+      - -c
+      - |
+        set -e
+        ip route replace default via 198.51.100.1
+        iptables -A INPUT -p icmp --icmp-type echo-request -j DROP
+        socat UDP-RECVFROM:7777,fork EXEC:cat &
+        exec socat TCP-LISTEN:7777,fork,reuseaddr EXEC:cat
 
   # เครื่องทดสอบเส้นทาง (ชั่วคราว) — รอบถัดไปจะเป็น client ที่มี NTA
   probe:

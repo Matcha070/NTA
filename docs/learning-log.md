@@ -854,3 +854,9 @@ bufferbloat = ถนนโล่ง แต่พอมีรถบรรทุ�
 - **Ollama:** container ถึง `host.docker.internal:11434` ได้ ทั้งที่ Ollama ฟังแค่ 127.0.0.1 (Docker Desktop ส่งต่อจากฝั่ง Windows ให้) → ไม่ต้องเปิด Ollama กว้างขึ้น · แต่ใน network ที่ตัดเน็ตแล้วถึงไม่ได้ → แผน: container proxy ส่งต่อเฉพาะ port 11434
 - **ไล่บั๊ก:** ใช้ `internal: true` แล้ว ping router ได้แต่ 1.1.1.1 ไม่ได้ ทั้งที่ route ถูก · router ping inet (เลขในวง) ได้ แต่ 1.1.1.1 (เครื่องเดียวกัน เลขนอกวง) ไม่ได้ → Docker ทิ้ง packet ที่ปลายทางอยู่นอกวงของ network internal · แก้: เลิกใช้ internal แล้วตัดเน็ตจริงด้วย route เอง (router ลบ default route ของ Docker, ลบไม่ได้ = ล้ม)
 - ผล: traceroute 1.1.1.1 = router → 1.1.1.1 (2 hop) ✅ · ping 9.9.9.9 ได้ "+errors" = router ตอบว่าไม่รู้ทาง (network unreachable) · router/inet ออกเน็ตจริงไม่ได้ ✅
+### Phase 6: DNS + เว็บ + gameserver ใน lab (2026-12-07)
+- **ดูก่อนว่า NTA คาดหวังอะไรบนเน็ต:** ping/DNS ที่ 1.1.1.1 · DNS 8.8.8.8 / 9.9.9.9 (เทียบความเร็ว) · หน้าเช็ค captive portal 2 หน้า (`generate_204` ต้องตอบ 204, `connecttest.txt` ต้องตอบ "Microsoft Connect Test") → ถ้าไม่จำลอง ทุก scenario จะดูเหมือน "เน็ตพัง"
+- DNS 2 ชั้นแบบของจริง: `dns` ในบ้าน (192.168.50.53) ส่งต่อไป 1.1.1.1 ของ lab · `inet` ตอบเฉพาะชื่อในรายการ ชื่ออื่น = NXDOMAIN (`--address=/#/`) → scenario dns_down / wrong_dns แก้ที่ dns ในบ้าน แล้ว 1.1.1.1 ยังปกติ (NTA ต้องแยกได้ว่าพังที่ DNS ของบ้าน)
+- เว็บเดียวหลายชื่อ (virtual host): nginx แยกตาม Host header · ชื่อเว็บจริง (gstatic / msftconnecttest) ชี้มาที่ lab เพราะ DNS ของ lab — ไม่มีอะไรออกไปถึงเซิร์ฟเวอร์จริง
+- gameserver: echo TCP/UDP 7777 แต่ DROP ping (iptables) → ping loss 100% แต่ TCP/UDP ตอบ = เคส "ping ไม่ผ่าน ≠ เซิร์ฟเวอร์ล่ม"
+- ทุกเครื่องใช้ image netbox เดียว + default route ไป router ของ lab (แม้แต่ web) → ตัดเน็ตจริงได้ทุกตัว
