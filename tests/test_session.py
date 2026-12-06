@@ -678,8 +678,11 @@ def test_real_client_points_at_ollama():
 
 # ---------- Phase 5: คำถามความรู้ → ค้น kb ให้ก่อนถามโมเดล (RAG แบบบังคับ) ----------
 # ลองจริง 3/3 รอบ: "ปิงคืออะไร" โมเดลไม่เรียก lookup_concept แล้วแต่งเกณฑ์ 50/100 ms เอง
+# ลองจริง: "ทำไมเล่นเกมแล้วศัตรูวาร์ป" ไม่ค้น kb → แต่ง 100 ms · Matcha เลือกให้ "ทำไม" ค้นด้วย
+# (คำถามแบบขอให้ตรวจ เช่น "ทำไมเน็ตช้า" ก็ได้หน้า kb ไปด้วย — หน้า kb บอกวิธีวัดใน NTA อยู่แล้ว)
 @pytest.mark.parametrize("text", ["ปิงคืออะไร", "jitter กับ latency ต่างกันยังไง",
-                                  "NAT หมายถึงอะไร", "What is jitter?"])
+                                  "NAT หมายถึงอะไร", "What is jitter?",
+                                  "ทำไมเล่นเกมแล้วศัตรูวาร์ป", "ทำไมเน็ตช้า", "Why is my ping high?"])
 def test_concept_question_is_looked_up_before_the_model(ran, text):
     s = session(say("ตอบ"))
     s.ask(text)
@@ -691,8 +694,9 @@ def test_concept_question_is_looked_up_before_the_model(ran, text):
     assert [e["kind"] for e in s.transcript] == ["user", "tool", "nta"]
 
 
-@pytest.mark.parametrize("text", ["ping 1.1.1.1 หน่อย", "ทำไมเน็ตช้า",
-                                  "เน็ตหอกับ hotspot อันไหนดีกว่า"])
+@pytest.mark.parametrize("text", ["ping 1.1.1.1 หน่อย", "เน็ตช้ามาก ช่วยดูหน่อย",
+                                  "เน็ตหอกับ hotspot อันไหนดีกว่า",
+                                  "ทำไม่ได้", "whyfi"])  # "ทำไม่ได้" ≠ ทำไม · why ต้องเป็นคำเต็ม
 def test_other_messages_are_not_looked_up(ran, text):
     session(say("ok")).ask(text)
     assert ran == []
