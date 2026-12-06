@@ -24,6 +24,17 @@ def test_real_kb_pages_load(pages):
     assert {"latency", "jitter", "packet-loss", "nat-type"} <= {p.slug for p in pages}
 
 
+def test_kb_has_20_to_30_pages(pages):
+    assert 20 <= len(pages) <= 30  # plan Phase 5
+
+
+def test_pages_are_short():
+    # โมเดลเล็ก context จำกัด และหน้าอันดับ 1 ถูกส่งไปทั้งหน้า (README: ~25 บรรทัด)
+    for path in kb.KB_DIR.glob("*.md"):
+        lines = path.read_text(encoding="utf-8").splitlines()
+        assert len(lines) <= 28, path.name
+
+
 def test_readme_is_not_a_page(pages):
     assert "readme" not in {p.slug.lower() for p in pages}
 
@@ -113,11 +124,14 @@ def test_limit_is_kept_between_1_and_3(tmp_path, limit, most):
 
 def test_pages_do_not_name_tools(pages):
     # ลองจริง: หน้า kb มี ping_host / stun_nat_check → โมเดลลอกไปบอกผู้ใช้ (ผู้ใช้เรียกเองไม่ได้)
+    # ยกเว้นชื่อที่เป็นคำทั่วไปด้วย (traceroute = ชื่อคำสั่งที่คนพิมพ์เองได้) → ตรวจเฉพาะชื่อแบบโค้ดที่มี _
     from nta.agent.tool_schemas import SCHEMAS
 
+    code_names = [n for n in SCHEMAS if "_" in n]
+    assert "ping_host" in code_names
     for p in pages:
         text = f"{p.title}\n{p.summary}\n{p.body}"
-        assert not [n for n in SCHEMAS if n in text], p.slug
+        assert not [n for n in code_names if n in text], p.slug
 
 
 # คำถามแบบที่คนพิมพ์จริง → หน้าที่ควรได้อันดับ 1 (กันหน้าใหม่มาแย่งอันดับ)
@@ -129,6 +143,31 @@ def test_pages_do_not_name_tools(pages):
     ("ศัตรูวาร์ปไปมา", "packet-loss"),
     ("เกมบอก NAT Strict แก้ยังไง", "nat-type"),
     ("ต่อเพื่อนไม่ได้ในเกม", "nat-type"),
+    ("DNS คืออะไร", "dns"),
+    ("เปิดเว็บแรกๆ ช้ามาก", "dns"),
+    ("ความเร็วเน็ตกี่ mbps ถึงพอ", "bandwidth"),
+    ("มีคนดู youtube แล้วปิงพุ่ง", "bufferbloat"),
+    ("IP address คืออะไร", "ip-address"),
+    ("default gateway คืออะไร", "gateway"),
+    ("ได้ IP 169.254 แปลว่าอะไร", "dhcp"),
+    ("ping ไม่ผ่านแปลว่าเว็บล่มไหม", "icmp"),
+    ("port 443 คืออะไร", "port"),
+    ("TCP กับ UDP ต่างกันยังไง", "tcp-udp"),
+    ("CGNAT คืออะไร", "cgnat"),
+    ("ต้อง login ก่อนใช้ wifi หอ", "captive-portal"),
+    ("เว็บขึ้นว่าใบรับรองหมดอายุ", "tls-https"),
+    ("เว็บขึ้น error 500", "http-status"),
+    ("traceroute อ่านยังไง", "traceroute"),
+    ("สัญญาณ wifi -75 dBm แย่ไหม", "wifi-signal"),
+    ("2.4GHz กับ 5GHz ต่างกันยังไง", "wifi-band"),
+    ("ช่วง A ช่วง B หมายถึงอะไร", "segments"),
+    ("ทำไมเน็ตหอช้าตอนกลางคืน", "shared-network"),
+    ("connection refused กับ timeout ต่างกันยังไง", "timeout-refused"),
+    ("subnet /24 คืออะไร", "subnet"),
+    ("p95 คืออะไร", "percentile"),
+    ("หอจำกัดความเร็ว", "qos"),
+    ("เทียบเน็ต 2 ที่ยังไงให้แฟร์", "compare-fairly"),
+    ("เข้าเว็บไม่ได้เลย", "bottom-up"),
 ])
 def test_real_questions_find_the_right_page(pages, question, top):
     assert slugs(kb.search(question, pages))[0] == top

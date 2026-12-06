@@ -1,5 +1,5 @@
 # NAT type
-คำค้น: nat, nat type, open nat, strict nat, moderate nat, cone, symmetric, cgnat, double nat, จับคู่เกม, matchmaking, voice chat, ต่อเพื่อนไม่ได้
+คำค้น: nat, nat type, open nat, strict nat, moderate nat, cone, symmetric, จับคู่เกม, matchmaking, voice chat, ต่อเพื่อนไม่ได้
 สรุป: NAT คือการที่ router ให้หลายเครื่องในบ้านออกเน็ตด้วย public IP เดียว · NAT type บอกว่าเข้มงวดแค่ไหนกับการเชื่อมต่อที่เข้ามาจากข้างนอก มีผลกับเกมที่ต่อกันแบบ P2P และ voice chat
 
 ## เปรียบเทียบ
