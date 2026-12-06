@@ -69,6 +69,28 @@ def test_router_fine_internet_slow_blames_b():
     assert "ISP" in r.summary
 
 
+def test_isp_adding_150ms_to_1111_blames_b_even_below_general_slow_threshold():
+    """scenario isp_slow: 1.1.1.1 มีศูนย์ใกล้บ้าน (anycast) ปกติไม่กี่สิบ ms — +150 ms ที่ช่วง B = ISP ช้า"""
+    r = summarize_segments(
+        {"router": lat(ROUTER, STEADY_ROUTER), "internet": lat("1.1.1.1", [150] * 10)},
+        target=None,
+    )
+    assert r.status == "warn"
+    assert r.data["problem_segment"] == "B"
+    assert seg(r, "B")["problems"] == ["ISP ช้า: ถึง 1.1.1.1 เพิ่ม 147.5 ms (ปกติไม่เกิน 80 ms)"]
+
+
+def test_isp_threshold_boundary():
+    at = summarize_segments(
+        {"router": lat(ROUTER, STEADY_ROUTER), "internet": lat("1.1.1.1", [82.5] * 10)}, target=None
+    )
+    over = summarize_segments(
+        {"router": lat(ROUTER, STEADY_ROUTER), "internet": lat("1.1.1.1", [83] * 10)}, target=None
+    )
+    assert seg(at, "B")["added_ms"] == 80 and at.data["problem_segment"] is None
+    assert over.data["problem_segment"] == "B"
+
+
 def test_only_far_target_blames_c():
     r = summarize_segments(
         {"router": lat(ROUTER, STEADY_ROUTER), "internet": lat("1.1.1.1", STEADY_NET),

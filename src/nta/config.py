@@ -19,6 +19,9 @@ class Thresholds:
     # ช่วง A: router อยู่ในบ้าน ใช้เกณฑ์เข้มกว่า (plan 2.5)
     router_warn_ms: float = 10
     router_jitter_warn_ms: float = 5
+    # ช่วง B: 1.1.1.1 เป็น anycast (มีศูนย์ในไทย) — เน็ตบ้าน ~5–30 ms, 4G ~30–60 ms
+    # เพิ่มจาก router เกินนี้ = ทางไป ISP ช้าผิดปกติ (แม้ยังไม่ถึง slow_ms ของ server เกมไกลๆ)
+    isp_warn_ms: float = 80
 
     # Wi-Fi
     wifi_weak_dbm: int = -70  # ต่ำกว่านี้ = สัญญาณเริ่มแย่

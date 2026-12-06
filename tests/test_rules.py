@@ -3,6 +3,8 @@
 ใช้ ToolResult ปลอม: เริ่มจากชุดที่ผ่านหมด แล้วแทนทีละตัวให้พังตามกิ่งที่ต้องการเทส
 """
 
+import pytest
+
 from nta.models import ToolResult
 from nta.rules.engine import quick_diagnose, slow_diagnose
 
@@ -174,6 +176,45 @@ def test_tcp_timeout_is_firewall_or_down():
     assert "firewall" in r.findings[0].what
 
 
+def dns_answers(system, public):
+    """dns_lookup ที่ตอบได้ทั้งคู่ (status pass) แต่ได้ IP ตามที่กำหนด"""
+    return res("dns_lookup", target="web.example",
+               system={"ok": True, "error": None, "answers": system},
+               public={"ok": True, "error": None, "answers": public})
+
+
+@pytest.mark.parametrize("state", ["timeout", "refused"])
+def test_tcp_fails_and_dns_disagrees_with_public_blames_dns(state):
+    """scenario wrong_dns: DNS ของเครื่องชี้ IP ที่ 1.1.1.1 ไม่รู้จักเลย แล้วต่อ IP นั้นไม่ได้"""
+    r = quick_diagnose(check_results(
+        dns=dns_answers(["203.0.113.99"], ["203.0.113.80"]),
+        tcp=res("tcp_port_check", "fail", target="web.example:443", state=state,
+                ip="203.0.113.99", port=443),
+        http=res("http_check", "fail", tls={"ok": False, "stage": "connect"}, http=None),
+    ))
+    root = r.findings[0]
+    assert r.status == "fail"
+    assert "DNS" in root.where
+    assert "203.0.113.99" in root.what and "203.0.113.80" in root.what
+    assert "tcp_port_check 203.0.113.80 --port 443" in root.advice  # วิธียืนยันด้วยตัวเอง
+    assert "ไม่เปลี่ยนให้" in root.advice
+    assert root.evidence == ["dns_lookup", "tcp_port_check"]
+    assert len(fails(r)) == 1
+
+
+def test_dns_differs_from_public_but_tcp_works_is_normal_cdn():
+    r = quick_diagnose(check_results(dns=dns_answers(["203.0.113.5"], ["203.0.113.6"])))
+    assert r.status == "pass"
+
+
+def test_partly_overlapping_answers_keep_firewall_diagnosis():
+    r = quick_diagnose(check_results(
+        dns=dns_answers(["203.0.113.5", "203.0.113.6"], ["203.0.113.6", "203.0.113.7"]),
+        tcp=res("tcp_port_check", "fail", state="timeout", ip="203.0.113.5", port=443),
+    ))
+    assert "firewall" in r.findings[0].what
+
+
 # ---------- [6] HTTP / TLS ----------
 def test_http_5xx_is_server_not_our_network():
     r = quick_diagnose(check_results(
@@ -238,7 +279,7 @@ def segments(problem=None, problems=("jitter สูง",), status=None):
 def perf_results(**override):
     """ผลของ nta perf ที่ปกติทุกอย่าง (+ bandwidth/bufferbloat ถ้า override ใส่มา)"""
     base = {
-        "wifi": res("wifi_info", summary="-48 dBm ดีมาก"),
+        "wifi": res("wifi_info", summary="-48 dBm ดีมาก", connected=True),
         "usage": res("network_usage", down_mbps=0.1, up_mbps=0.0),
         "segment": segments(),
         "dns": res("dns_benchmark", summary="DNS เร็วพอ"),
@@ -283,9 +324,12 @@ def test_segment_a_with_strong_wifi_points_to_crowding():
 
 
 def test_segment_a_with_unreadable_wifi_does_not_blame_signal():
+    """scenario lan_jitter บนเครื่องสาย LAN: ไม่รู้สัญญาณ → ห้ามบอกว่า "สัญญาณแรง" หรือ "อ่อน" """
     r = slow_diagnose(perf_results(segment=segments("A"), wifi=UNREADABLE_WIFI))
-    assert "ใกล้ router" not in r.findings[0].advice
-    assert "แออัด" in r.findings[0].advice
+    advice = r.findings[0].advice
+    assert "ใกล้ router" not in advice
+    assert "สัญญาณแรง" not in advice
+    assert "สาย LAN" in advice and "เครื่องอื่น" in advice
 
 
 def test_segment_b_is_isp_or_dorm():

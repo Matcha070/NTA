@@ -23,6 +23,7 @@ TOOL = "segment_latency"
 INTERNET_IP = "1.1.1.1"
 ROUTER_WARN_MS = T.router_warn_ms  # เกณฑ์อยู่ใน config.py
 ROUTER_JITTER_WARN_MS = T.router_jitter_warn_ms  # เกณฑ์อยู่ใน config.py
+ISP_WARN_MS = T.isp_warn_ms  # เกณฑ์อยู่ใน config.py
 
 # (ชื่อช่วง, key ของจุดปลายช่วง, ป้ายสั้นในบรรทัดสรุป, คำอธิบายเมื่อเป็นต้นเหตุ)
 SEGMENTS = [
@@ -74,9 +75,11 @@ def summarize_segments(
             else:
                 problems = _router_problems(data)
         elif key == "internet":
-            problems = data["problems"] if replied else ["1.1.1.1 ไม่ตอบเลย — ออกเน็ตไม่ได้"]
+            problems = list(data["problems"]) if replied else ["1.1.1.1 ไม่ตอบเลย — ออกเน็ตไม่ได้"]
             if not replied:
                 status = "fail"
+            elif added is not None and added > ISP_WARN_MS:
+                problems.append(f"ISP ช้า: ถึง 1.1.1.1 เพิ่ม {added:g} ms (ปกติไม่เกิน {ISP_WARN_MS:g} ms)")
         elif not replied:
             notes.append("ปลายทางไม่ตอบ ping (อาจบล็อก ICMP) — วัดช่วง C ด้วย tcp_latency แทน")
         else:

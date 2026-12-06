@@ -195,11 +195,39 @@ def _check_dns(by: dict[str, ToolResult]) -> Finding | None:
     )
 
 
+def _dns_points_elsewhere(by: dict[str, ToolResult]) -> tuple[list, list] | None:
+    """IP จาก DNS ของเครื่อง กับของ 1.1.1.1 ไม่ซ้ำกันเลย → (ของเครื่อง, ของ 1.1.1.1)
+
+    คนละ IP เฉยๆ ปกติ (CDN ให้ IP ตามที่อยู่ของ DNS) — ใช้เป็นหลักฐานเฉพาะตอนต่อ IP นั้นไม่ได้
+    """
+    dns = by.get("dns_lookup")
+    if dns is None:
+        return None
+    system = (dns.data.get("system") or {}).get("answers") or []
+    public = (dns.data.get("public") or {}).get("answers") or []
+    if system and public and not set(system) & set(public):
+        return system, public
+    return None
+
+
 def _check_tcp(by: dict[str, ToolResult]) -> Finding | None:
     tcp = by.get("tcp_port_check")
     if not _bad(tcp):
         return None
     state, where = tcp.data.get("state"), tcp.target or "ปลายทาง"
+    elsewhere = _dns_points_elsewhere(by)
+    if elsewhere and state != "dns_failed":
+        system, public = elsewhere
+        port = tcp.data.get("port") or 443
+        return Finding(
+            "fail",
+            "DNS ของ router/ISP (น่าจะชี้ IP ผิด)",
+            f"ต่อ {', '.join(system)} (IP จาก DNS ของเครื่อง) ไม่ได้ ({state}) "
+            f"และ 1.1.1.1 บอกว่าเว็บนี้อยู่ที่ {', '.join(public)} — DNS ของเครื่องน่าจะชี้ผิดหรือข้อมูลค้าง",
+            f"ยืนยัน: nta tool tcp_port_check {public[0]} --port {port} · ถ้าต่อได้ = DNS ของเครื่องผิดจริง "
+            "→ รีสตาร์ท router หรือตั้ง DNS เป็น 1.1.1.1 เองใน Settings (NTA ไม่เปลี่ยนให้)",
+            ["dns_lookup", "tcp_port_check"],
+        )
     if state == "refused":
         return Finding(
             "fail",
@@ -346,6 +374,10 @@ STRONG_WIFI_ADVICE = (
     "สัญญาณแรงแต่ยังแย่ = ช่อง Wi-Fi แออัด (บ้านข้างๆ ใช้ช่องเดียวกัน) "
     "หรือมีเครื่องอื่นในบ้านแย่งเน็ต (network_usage เห็นแค่เครื่องนี้) · ลองเสียบสาย LAN เทียบ"
 )
+UNKNOWN_LINK_ADVICE = (  # อ่าน Wi-Fi ไม่ได้ / ใช้สาย LAN — ไม่รู้สัญญาณ ห้ามเดา
+    "ถ้าใช้สาย LAN: ลองเปลี่ยนสายหรือช่องเสียบที่ router · ถ้าใช้ Wi-Fi: ดูสัญญาณด้วย nta tool wifi_info "
+    "· เช็กว่ามีเครื่องอื่นในบ้านแย่งเน็ตไหม (network_usage เห็นแค่เครื่องนี้) · ลองรีสตาร์ท router"
+)
 
 
 def _weak_wifi(by: dict[str, ToolResult]) -> bool:
@@ -368,8 +400,10 @@ def _check_segment(by: dict[str, ToolResult]) -> Finding | None:
         if _weak_wifi(by):
             what += f" — สัญญาณ Wi-Fi {by['wifi_info'].summary}"
             advice = WEAK_WIFI_ADVICE
-        else:
+        elif by.get("wifi_info") and by["wifi_info"].data.get("connected") is True:
             advice = STRONG_WIFI_ADVICE
+        else:
+            advice = UNKNOWN_LINK_ADVICE
         evidence.append("wifi_info")
     severity = "fail" if seg.status == "fail" else "warn"
     return Finding(severity, where, what, advice, evidence)

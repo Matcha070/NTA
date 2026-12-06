@@ -104,6 +104,18 @@ def test_english_keyword_needs_whole_word(pages):
     assert kb.search("my items look natural", pages) == []
 
 
+def test_segments_page_uses_thresholds_from_config():
+    """เปลี่ยนเกณฑ์ใน config.py แล้วลืมแก้ kb = AI ตอบตัวเลขเก่า"""
+    from pathlib import Path
+
+    from nta.config import THRESHOLDS as T
+
+    text = (Path(__file__).parent.parent / "docs" / "kb" / "segments.md").read_text(encoding="utf-8")
+    assert f"เกิน {T.router_warn_ms:g} ms" in text
+    assert f"jitter เกิน {T.router_jitter_warn_ms:g} ms" in text
+    assert f"เกิน {T.isp_warn_ms:g} ms" in text
+
+
 def test_no_match_returns_empty(pages):
     assert kb.search("วันนี้กินข้าวอะไรดี", pages) == []
     assert kb.search("   ", pages) == []

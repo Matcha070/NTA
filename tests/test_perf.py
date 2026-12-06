@@ -42,7 +42,7 @@ def fake_tools(monkeypatch):
 
         monkeypatch.setitem(TOOL_REGISTRY, name, run)
 
-    fake("wifi_info", res("wifi_info", summary="-50 dBm ดีมาก"))
+    fake("wifi_info", res("wifi_info", summary="-50 dBm ดีมาก", connected=True))
     fake("network_usage", res("network_usage", summary="แทบไม่ได้ใช้", down_mbps=0.0, up_mbps=0.0))
     fake("segment_latency", GOOD_SEGMENT)
     fake("dns_benchmark", res("dns_benchmark", summary="DNS เครื่อง 15 ms", fastest="system"))
