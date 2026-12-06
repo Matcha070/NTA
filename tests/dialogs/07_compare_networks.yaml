@@ -28,7 +28,18 @@ turns:
       - call: {run_test_suite: {label: hotspot, target: example-game.test}}
       - call: {compare_snapshots: {label_a: หอ, label_b: hotspot}}
       - say: hotspot ดีกว่าสำหรับเกมนี้ครับ ถึงปลายทาง 31.6 ms ส่วนเน็ตหอ 48.3 ms ต่างกัน 16.7 ms
+      # วัดแล้วแต่ตอบเป็นข้อความเฉยๆ → NTA สะกิด (เมนูมีแค่ show_report) → การ์ด → คำปิดท้าย
+      - call:
+          show_report:
+            title: hotspot ดีกว่าเน็ตหอสำหรับเกมนี้
+            findings: ["ถึงปลายทาง hotspot 31.6 ms · เน็ตหอ 48.3 ms"]
+            likely_cause: เส้นทางของเน็ตหอไปเซิร์ฟเวอร์เกมไกลกว่า
+            confidence: medium
+            recommendations: ["เล่นเกมนี้ผ่าน hotspot", "วัดซ้ำอีกช่วงเวลาหนึ่ง"]
+            beginner_explanation: ยิ่งเวลาถึงปลายทางน้อย เกมยิ่งตอบสนองไว
+      - say: สรุปอยู่ในการ์ดครับ hotspot เร็วกว่าเน็ตหอ 16.7 ms
     expect:
       ran: [run_test_suite, compare_snapshots]
       answer_has: ["16.7 ms"]
+      transcript: [user, tool, tool, report, nta]
       unverified: []                     # 16.7 มาจากผล compare ไม่ใช่โมเดลลบเอง

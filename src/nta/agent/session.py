@@ -68,10 +68,15 @@ cable), then end your turn and continue when they reply.
 
 Methods (guidance, not fixed rules):
 - Can't connect: work bottom-up — interface/IP → gateway → 1.1.1.1 → captive portal → DNS → \
-TCP port → HTTP/TLS. Stop at the first broken layer: that is the root cause.
+TCP port → HTTP/TLS. Stop at the first broken layer: that is the root cause. If ping and DNS \
+work but the site still fails, run tcp_port_check (port 443) and http_check before you conclude; \
+dns_lookup already compares the system DNS with 1.1.1.1 — if their IPs differ and the system \
+DNS IP does not connect, the cause is wrong DNS. Never conclude from ping and DNS alone.
 - Slow / high ping / lag: measure segment by segment (segment_latency): A Wi-Fi/LAN, B ISP, \
 C distance/server. Check wifi_info and network_usage early.
-- Games: check UDP/NAT with stun_nat_check when matchmaking or voice chat is a problem.
+- Ping jumps only while someone downloads or uploads: run bufferbloat_test.
+- Games: check UDP/NAT with stun_nat_check when matchmaking or voice chat is a problem. Never \
+state a NAT type or UDP result you did not measure.
 - Comparing networks (e.g. dorm Wi-Fi vs phone hotspot): if the user says both are already \
 measured, call compare_snapshots with those labels now. Otherwise: Ask which network the user \
 is on now unless they already said (the Wi-Fi name cannot tell a dorm from a hotspot), and end \
@@ -138,6 +143,17 @@ CONCEPT_WORDS = re.compile(
     re.IGNORECASE,
 )
 AUTO_LOOKUP_ID = "auto_lookup"
+# อาการในข้อความผู้ใช้ → เปิดกลุ่ม tool ให้ก่อนถามโมเดล (eval Phase 6: ผิด 4/5 ข้อเพราะ tool ที่ตรง
+# อาการอยู่หลัง enable_tools แล้ว qwen3:8b ไม่เคยเปิด) · เปิดเฉพาะกลุ่มที่ตรง ไม่เปิดหมด = เมนูสั้น
+SYMPTOM_GROUPS = {
+    "connectivity": re.compile(
+        r"เข้า\S*ไม่ได้|ต่อไม่ได้|ต่อไม่ติด|เชื่อมต่อไม่ได้|ใช้ไม่ได้|เว็บ|website|https?\b|port|พอร์ต",
+        re.IGNORECASE),
+    "performance": re.compile(
+        r"ช้า|กระตุก|วาร์ป|แลค|แล็ก|\blag|ปิง(สูง|พุ่ง|เยอะ|ขึ้น)|jitter|ความเร็ว|speed|โหลด"
+        r"|bufferbloat", re.IGNORECASE),
+    "nat": re.compile(r"เกม|game|voice|udp|\bnat\b|discord|matchmaking", re.IGNORECASE),
+}
 SWITCH_FIRST = (
     "Skipped: '{done}' was already measured in this message, so the user is still on that "
     "network. Ask the user to switch to '{label}' and end your turn; measure it after they reply."
@@ -155,6 +171,16 @@ NUMBERS_NOTE = (
     "message: {numbers}. Do not call tools. Rewrite the whole reply in Thai using only numbers "
     "from those sources; remove the others."
 )
+# eval Phase 6: qwen3:8b ไม่เคยเรียก show_report เอง (0/13) แม้ผู้ใช้ขอให้สรุป → วัดไปแล้ว ≥ 2 tool
+# (ต่างชนิด) แต่ตอบเป็นข้อความเฉยๆ = สะกิด 1 ครั้งโดยให้เมนูมีแค่ show_report · วัดอย่างเดียว = ไม่บังคับ
+REPORT_AFTER = 2
+NOT_MEASURED = {"lookup_concept", "list_snapshots", "enable_tools", "report_plan", "show_report"}
+REPORT_NOTE = (
+    "You have measured enough to conclude. Call show_report now, in Thai, using only what the "
+    "tool results show and only numbers from them. If the results do not point to one cause, "
+    "say so in likely_cause and use confidence low."
+)
+ONLY_REPORT = "Skipped: only show_report is allowed now."
 NO_ANSWER = (
     "AI ไม่ได้ให้คำตอบ (ตอบว่าง 2 ครั้ง) — ลองถามใหม่ด้วยคำอื่น "
     "หรือใช้ `nta check --summary` / `nta perf --summary` (ไม่ใช้ AI)"
@@ -271,6 +297,7 @@ class ChatSession:
         self.suite_label = None
         self.stats = TurnStats()
         seen: Counter = Counter()
+        self.groups |= {g for g, words in SYMPTOM_GROUPS.items() if words.search(user_text)}
         calls = self._auto_lookup(user_text)  # นับรวมในเพดาน 15 call ด้วย
         self.stats.tool_calls = calls
         try:
@@ -301,6 +328,7 @@ class ChatSession:
         2. มีภาษาจีน/ญี่ปุ่น/เกาหลี → ขอให้เขียนใหม่ · ยังมี → self.foreign ให้ UI ติดป้าย
         3. ตัวเลขในคำตอบที่หาที่มาไม่เจอ → ขอให้เขียนใหม่ (ลองจริง: เห็นหน้า kb แล้วยังแถมเกณฑ์
            ที่แต่งเอง) · ยังแต่ง → self.unverified ให้ UI ติดป้าย (ตรวจกับคำตอบที่ผู้ใช้เห็นจริง)
+        4. วัดแล้วแต่ไม่ทำการ์ด (และไม่ได้ถามกลับ) → สะกิดให้ทำการ์ด · ไม่ทำ = ใช้คำตอบเดิม
         """
         answer = strip_think(msg.content)
         if not answer:
@@ -309,6 +337,8 @@ class ChatSession:
             answer = self._retry(FOREIGN_NOTE.format(words=", ".join(words))) or answer
         if numbers := unverified_numbers(answer, self._evidence()):  # การ์ดแสดงไปแล้ว แก้ไม่ได้ → ไม่นับ
             answer = self._retry(NUMBERS_NOTE.format(numbers=", ".join(numbers))) or answer
+        if self._needs_report(answer):
+            answer = self._push_report() or answer
         self.foreign = foreign_words(answer)
         self._check_numbers(answer)
         return answer
@@ -318,6 +348,34 @@ class ChatSession:
         msg = self._complete(None)
         self.messages.append(_assistant_entry(msg))
         return strip_think(msg.content)
+
+    def _needs_report(self, answer: str) -> bool:
+        """วัดไปแล้ว ≥ REPORT_AFTER tool (ต่างชนิด, หลังการ์ดใบล่าสุด) แต่ turn นี้ไม่มีการ์ด และไม่ได้ถามกลับ"""
+        if (self.reported_this_turn or answer == NO_ANSWER or answer.rstrip().endswith("?")
+                or self.stats.tool_calls >= MAX_CALLS_PER_TURN):
+            return False
+        last = max((i for i, e in enumerate(self.transcript) if e["kind"] == "report"), default=-1)
+        names = {e["name"] for e in self.transcript[last + 1:]
+                 if e["kind"] == "tool" and e["status"] not in ("skipped", "error")
+                 and e["name"] not in NOT_MEASURED}
+        return len(names) >= REPORT_AFTER
+
+    def _push_report(self) -> str:
+        """สะกิด 1 ครั้ง (เมนูมีแค่ show_report) → คำปิดท้ายหลังแสดงการ์ด · ไม่ทำ/การ์ดผิด = "" """
+        self.messages.append({"role": "user", "content": REPORT_NOTE})
+        msg = self._complete([SCHEMAS["show_report"]])
+        self.messages.append(_assistant_entry(msg))
+        for tc in msg.tool_calls or []:  # ทุก call ต้องได้คำตอบ ไม่งั้น API งง
+            self.stats.tool_calls += 1
+            if tc.function.name == "show_report":
+                self._handle(tc, Counter())
+            else:
+                self._reply(tc.id, ONLY_REPORT)
+        if not self.reported_this_turn:
+            return ""
+        closing = self._complete(None)
+        self.messages.append(_assistant_entry(closing))
+        return strip_think(closing.content)
 
     def _check_numbers(self, answer: str) -> None:
         """ตัวเลขในคำตอบต้องมาจากผล tool / ผู้ใช้จริง (ทั้งแชท ไม่ใช่แค่ turn นี้)"""

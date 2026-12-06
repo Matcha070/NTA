@@ -133,9 +133,37 @@ def test_unknown_tool_is_refused(ran):
 
 def test_tool_from_closed_group_needs_enable_tools(ran):
     s = session(call(("tcp_port_check", {"target": "github.com", "port": 443})), say("ok"))
-    s.ask("port 443")
+    s.ask("ลองดูหน่อย")  # ไม่มีคำบอกอาการ → กลุ่มยังปิด
     assert ran == []
     assert "enable_tools" in tool_replies(s)[0]
+
+
+# eval Phase 6: ผิด 4/5 ข้อเพราะ tool ที่ตรงอาการอยู่หลัง enable_tools แล้วโมเดลไม่เคยเปิด
+@pytest.mark.parametrize(("text", "groups", "tool"), [
+    ("เข้าเว็บ web.lab.test ไม่ได้ ช่วยดูหน่อยครับ", {"connectivity"}, "http_check"),
+    ("เช็ค port 443 ของ github.com ให้หน่อย", {"connectivity"}, "tcp_port_check"),
+    ("เข้าเว็บได้ปกติ แต่เกมออนไลน์กับ voice chat ต่อไม่ติด", {"nat"}, "stun_nat_check"),
+    ("เวลามีคนโหลดไฟล์ ปิงพุ่งมาก", {"performance"}, "bufferbloat_test"),
+    ("เน็ตกระตุกเป็นพักๆ", {"performance"}, "segment_latency"),
+])
+def test_symptom_words_open_the_matching_groups_before_asking(ran, text, groups, tool):
+    s = session(say("ok"))
+    s.ask(text)
+    assert groups <= s.groups
+    assert tool in tool_names(s.client.requests[0])
+
+
+def test_no_symptom_words_keep_the_menu_small(ran):
+    s = session(say("ok"))
+    s.ask("IP ของเครื่องผมคืออะไร")
+    assert s.groups == {"core"}
+
+
+def test_system_prompt_names_the_tool_for_each_symptom():
+    from nta.agent.session import SYSTEM_PROMPT
+
+    for tool in ("tcp_port_check", "http_check", "stun_nat_check", "bufferbloat_test"):
+        assert tool in SYSTEM_PROMPT, tool
 
 
 def test_enable_tools_opens_more_tools_next_round(ran):
@@ -406,6 +434,46 @@ def test_report_is_shown_and_kept(monkeypatch):
     assert s.unverified == []
 
 
+# ---------- eval Phase 6: โมเดลไม่เคยทำการ์ด (0/13) → วัดแล้วตอบข้อความเฉยๆ = สะกิด 1 ครั้ง ----------
+NO_NUMBERS = {**REPORT, "findings": ["ping ปกติ", "DNS ของบ้านหาชื่อไม่เจอ"]}
+TWO_TOOLS = call(("ping_host", {"target": "1.1.1.1"}), ("dns_lookup", {"target": "a.lab.test"}))
+
+
+def test_measured_but_answered_in_plain_text_gets_one_push_to_show_report(ran):
+    s = session(TWO_TOOLS, say("DNS ของบ้านเสียครับ"),
+                call(("show_report", NO_NUMBERS)), say("สรุปอยู่ในการ์ดครับ"))
+    shown = reported(s)
+    assert s.ask("เข้าเว็บไม่ได้") == "สรุปอยู่ในการ์ดครับ"
+    assert len(shown) == 1 and s.reported_this_turn
+    push = s.client.requests[2]
+    assert tool_names(push) == ["show_report"]  # เมนูมีแค่การ์ด
+    assert s.transcript[-2] == {"kind": "report", "report": shown[0]}  # การ์ด แล้วคำปิดท้าย
+
+
+@pytest.mark.parametrize("replies", [
+    (call(("ping_host", {"target": "1.1.1.1"})), say("ปิงปกติครับ")),  # ขอวัดอย่างเดียว ไม่ต้องมีการ์ด
+    (TWO_TOOLS, say("ต่อ Wi-Fi หรือสาย LAN อยู่ครับ?")),  # ถามกลับ = ยังไม่จบ
+    (TWO_TOOLS, call(("show_report", NO_NUMBERS)), say("ดูการ์ดครับ")),  # ทำการ์ดเองแล้ว
+])
+def test_no_push_when_one_check_a_question_or_already_reported(ran, replies):
+    s = session(*replies)
+    s.ask("ช่วยดูหน่อย")
+    assert len(s.client.requests) == len(replies)
+
+
+def test_ignoring_the_push_keeps_the_first_answer(ran):
+    s = session(TWO_TOOLS, say("DNS ของบ้านเสียครับ"), say("ไม่ทำการ์ดครับ"))
+    assert s.ask("เข้าเว็บไม่ได้") == "DNS ของบ้านเสียครับ"
+    assert s.report is None
+
+
+def test_push_counts_toward_the_tool_limit(ran):
+    s = session(TWO_TOOLS, say("DNS ของบ้านเสียครับ"),
+                call(("show_report", NO_NUMBERS)), say("สรุปอยู่ในการ์ดครับ"))
+    s.ask("เข้าเว็บไม่ได้")
+    assert s.stats.tool_calls == 3
+
+
 @pytest.mark.parametrize(("bad", "field"), [
     ({**REPORT, "confidence": "very high"}, "confidence"),
     ({k: v for k, v in REPORT.items() if k != "title"}, "title"),
@@ -635,7 +703,8 @@ def test_comparing_with_an_older_label_is_questioned_once(ran):
     """วัด home_wifi + dorm_wifi ในแชทนี้ แต่โมเดลเทียบกับ 'hotspot' อันเก่าจากแชทก่อน"""
     old = ("compare_snapshots", {"label_a": "hotspot", "label_b": "dorm_wifi"})
     s = session(call(("run_test_suite", {"label": "home_wifi"})), say("สลับเน็ตแล้วบอกนะ"),
-                call(("run_test_suite", {"label": "dorm_wifi"})), call(old), call(old), say("เทียบแล้ว"))
+                call(("run_test_suite", {"label": "dorm_wifi"})), call(old), call(old), say("เทียบแล้ว"),
+                say("ไม่ทำการ์ด"))  # ไม่สนการสะกิดให้ทำการ์ด
     s.ask("เทียบหอกับ hotspot")
     s.ask("ที่วัดเมื่อกี้คือ hotspot ตอนนี้ต่อหอแล้ว")
     assert [name for name, _ in ran] == ["run_test_suite", "run_test_suite", "compare_snapshots"]
@@ -646,7 +715,8 @@ def test_comparing_with_an_older_label_is_questioned_once(ran):
 def test_comparing_labels_measured_in_this_chat_runs_at_once(ran):
     s = session(call(("run_test_suite", {"label": "หอ"})), say("สลับ"),
                 call(("run_test_suite", {"label": "hotspot"})),
-                call(("compare_snapshots", {"label_a": "หอ", "label_b": "hotspot"})), say("เทียบแล้ว"))
+                call(("compare_snapshots", {"label_a": "หอ", "label_b": "hotspot"})), say("เทียบแล้ว"),
+                say("ไม่ทำการ์ด"))  # ไม่สนการสะกิดให้ทำการ์ด
     s.ask("เทียบหอกับ hotspot")
     s.ask("พร้อม")
     assert [name for name, _ in ran] == ["run_test_suite", "run_test_suite", "compare_snapshots"]
@@ -744,7 +814,7 @@ def test_stats_of_a_plain_answer():
 
 def test_stats_add_up_tool_calls_and_model_rounds(ran):
     s = session(call(("ping_host", {"target": "1.1.1.1"}), ("dns_lookup", {"target": "a.test"})),
-                say("สรุป"))
+                say("ต่อ Wi-Fi อยู่ไหมครับ?"))  # ถามกลับ = ไม่มีรอบสะกิดการ์ด
     s.clock = fake_clock(0.0, 3.0, 3.5, 5.0)  # รอบแรก 3 วิ · รอบสอง 1.5 วิ
     s.ask("เน็ตช้า")
     assert s.stats.tool_calls == 2
