@@ -145,6 +145,11 @@ FOREIGN_NOTE = (
     "Your reply contains non-Thai/English words: {words}. Do not call tools. "
     "Rewrite the whole reply in Thai, keeping technical terms in English."
 )
+NUMBERS_NOTE = (
+    "Your reply has numbers that are not in any tool result, knowledge base page or user "
+    "message: {numbers}. Do not call tools. Rewrite the whole reply in Thai using only numbers "
+    "from those sources; remove the others."
+)
 NO_ANSWER = (
     "AI ไม่ได้ให้คำตอบ (ตอบว่าง 2 ครั้ง) — ลองถามใหม่ด้วยคำอื่น "
     "หรือใช้ `nta check --summary` / `nta perf --summary` (ไม่ใช้ AI)"
@@ -273,13 +278,16 @@ class ChatSession:
 
         1. ว่าง (เช่นมีแค่ <think>) → ขอให้ตอบ · ยังว่าง → บอกผู้ใช้ตรงๆ
         2. มีภาษาจีน/ญี่ปุ่น/เกาหลี → ขอให้เขียนใหม่ · ยังมี → self.foreign ให้ UI ติดป้าย
-        3. ตัวเลขต้องมาจากผล tool / ผู้ใช้ (ตรวจกับคำตอบที่ผู้ใช้เห็นจริง)
+        3. ตัวเลขในคำตอบที่หาที่มาไม่เจอ → ขอให้เขียนใหม่ (ลองจริง: เห็นหน้า kb แล้วยังแถมเกณฑ์
+           ที่แต่งเอง) · ยังแต่ง → self.unverified ให้ UI ติดป้าย (ตรวจกับคำตอบที่ผู้ใช้เห็นจริง)
         """
         answer = strip_think(msg.content)
         if not answer:
             answer = self._retry(EMPTY_NOTE) or NO_ANSWER
         if words := foreign_words(answer):
             answer = self._retry(FOREIGN_NOTE.format(words=", ".join(words))) or answer
+        if numbers := unverified_numbers(answer, self._evidence()):  # การ์ดแสดงไปแล้ว แก้ไม่ได้ → ไม่นับ
+            answer = self._retry(NUMBERS_NOTE.format(numbers=", ".join(numbers))) or answer
         self.foreign = foreign_words(answer)
         self._check_numbers(answer)
         return answer
@@ -292,14 +300,19 @@ class ChatSession:
 
     def _check_numbers(self, answer: str) -> None:
         """ตัวเลขในคำตอบต้องมาจากผล tool / ผู้ใช้จริง (ทั้งแชท ไม่ใช่แค่ turn นี้)"""
-        evidence = [
-            self.full_results.get(i, m["content"])  # ผลเต็ม แม้ถูกย่อไปแล้ว
-            for i, m in enumerate(self.messages)
-            if m["role"] in ("tool", "user")
-        ]
         if self.reported_this_turn and self.report:  # รายงานคือสิ่งที่ผู้ใช้จะเอาไปแจ้งต่อ
             answer = f"{answer}\n{self.report.text()}"
-        self.unverified = unverified_numbers(answer, evidence)
+        self.unverified = unverified_numbers(answer, self._evidence())
+
+    def _evidence(self) -> list[str]:
+        """ที่มาที่ยอมรับของตัวเลข: ผล tool (รวมหน้า kb, ผลเต็มแม้ถูกย่อแล้ว) + ข้อความที่ผู้ใช้พิมพ์เอง
+
+        ไม่รวมข้อความสะกิดภายใน (role user เหมือนกัน) — NUMBERS_NOTE มีเลขที่แต่งอยู่ในตัว
+        ถ้านับ เลขที่แต่งซ้ำจะกลายเป็น "มีที่มา"
+        """
+        tools = [self.full_results.get(i, m["content"])
+                 for i, m in enumerate(self.messages) if m["role"] == "tool"]
+        return tools + [e["text"] for e in self.transcript if e["kind"] == "user"]
 
     def _compact_if_needed(self, tools: list[dict] | None) -> None:
         """guardrail 5: ใกล้เต็ม context → ย่อผล tool ของข้อความก่อนๆ (ของ turn นี้เก็บไว้ครบ)"""

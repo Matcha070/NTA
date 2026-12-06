@@ -144,7 +144,7 @@ def test_report_card_is_shown(chat, ran):
 
 
 def test_unverified_numbers_get_a_note(chat):
-    chat["replies"] = [say("jitter ของคุณ 343.7 ms")]
+    chat["replies"] = [say("jitter ของคุณ 343.7 ms"), say("jitter ของคุณ 343.7 ms")]  # เขียนใหม่แล้วยังแต่ง
     out = runner.invoke(app, ["chat"], input="jitter เท่าไร\n/exit\n")
     assert "ℹ️" in out.output
     assert "343.7" in out.output.split("ℹ️")[1]  # อยู่ในหมายเหตุ

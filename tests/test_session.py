@@ -234,7 +234,7 @@ def test_empty_rewrite_keeps_the_first_answer(ran):
 
 
 def test_thai_english_answer_is_not_rewritten(ran):
-    s = session(say("ping 47.6 ms ถือว่าดี ✅"))
+    s = session(say("ping ต่ำ ถือว่าดี ✅"))  # ไม่มีตัวเลข: เทสนี้ตรวจแค่ด่านภาษา
     s.ask("ปิงเป็นไง")
     assert len(s.client.requests) == 1
     assert s.foreign == []
@@ -243,9 +243,10 @@ def test_thai_english_answer_is_not_rewritten(ran):
 def test_numbers_are_checked_on_the_final_answer(monkeypatch):
     avg_ping(monkeypatch)
     s = session(call(("ping_host", {"target": "1.1.1.1"})), say("avg 47.6 丢包"),
-                say("avg 99.9 ms"))
+                say("avg 99.9 ms"), say("avg 99.9 ms ครับ"))
     s.ask("ping")
     assert s.unverified == ["99.9"]  # ตรวจตัวเลขจากคำตอบที่ผู้ใช้เห็นจริง
+    assert len(s.client.requests) == 4  # ด่านภาษา 1 ครั้ง + ด่านตัวเลข 1 ครั้ง
 
 
 # ---------- หลายข้อความ / LLM ล่ม ----------
@@ -269,11 +270,43 @@ def avg_ping(monkeypatch):
         tool="ping_host", status="pass", summary="avg 47.6 ms", data={"avg_ms": 47.6}, duration_ms=1))
 
 
-def test_invented_numbers_are_flagged(monkeypatch):
+INVENTED_ANSWER = "เฉลี่ย 47.6 ms แต่ jitter 343.7 ms"
+
+
+def test_invented_numbers_get_one_rewrite(monkeypatch):
+    # ลองจริง: เห็นหน้า kb แล้วยังแถมเกณฑ์ 200/500 ms ที่แต่งเอง 2/4 รอบ
     avg_ping(monkeypatch)
-    s = session(call(("ping_host", {"target": "1.1.1.1"})), say("เฉลี่ย 47.6 ms แต่ jitter 343.7 ms"))
-    s.ask("ping")
+    s = session(call(("ping_host", {"target": "1.1.1.1"})), say(INVENTED_ANSWER),
+                say("เฉลี่ย 47.6 ms ถือว่าดีครับ"))
+    assert s.ask("ping") == "เฉลี่ย 47.6 ms ถือว่าดีครับ"
+    assert s.unverified == []
+    note = s.client.requests[-1]
+    assert not note.get("tools")  # รอบเขียนใหม่ ไม่ให้เรียก tool
+    assert "343.7" in note["messages"][-1]["content"]
+
+
+def test_numbers_still_invented_after_the_rewrite_are_flagged(monkeypatch):
+    avg_ping(monkeypatch)
+    s = session(call(("ping_host", {"target": "1.1.1.1"})), say(INVENTED_ANSWER),
+                say("jitter 343.7 ms จริงๆ"))
+    assert s.ask("ping") == "jitter 343.7 ms จริงๆ"
+    assert s.unverified == ["343.7"]  # UI ติดป้าย ℹ️
+    assert len(s.client.requests) == 3  # เขียนใหม่ได้ครั้งเดียว ไม่วน
+
+
+def test_empty_number_rewrite_keeps_the_first_answer(monkeypatch):
+    avg_ping(monkeypatch)
+    s = session(call(("ping_host", {"target": "1.1.1.1"})), say(INVENTED_ANSWER),
+                say("<think>…</think>"))
+    assert s.ask("ping") == INVENTED_ANSWER
     assert s.unverified == ["343.7"]
+
+
+def test_answer_without_invented_numbers_is_not_rewritten(monkeypatch):
+    avg_ping(monkeypatch)
+    s = session(call(("ping_host", {"target": "1.1.1.1"})), say("เฉลี่ย 47.6 ms"))
+    s.ask("ping")
+    assert len(s.client.requests) == 2
 
 
 def test_results_from_earlier_messages_count_as_evidence(monkeypatch):
