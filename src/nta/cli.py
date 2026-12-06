@@ -15,7 +15,7 @@ from rich.table import Table
 
 from nta import __version__
 from nta.agent.llm_client import FALLBACK, check_llm, context_warning, loaded_context
-from nta.agent.session import ChatSession
+from nta.agent.session import ChatSession, TurnStats
 from nta.check import DEFAULT_TARGET, run_check, tally
 from nta.compare import compare_snapshots
 from nta.confirm import YES, confirm, needs_confirm
@@ -390,6 +390,16 @@ UNVERIFIED_NOTE = (
 FOREIGN_NOTE = "ℹ️ คำตอบมีคำภาษาอื่นปนอยู่: {words} — AI ลองเขียนใหม่แล้วแต่ยังเหลือ (ข้อจำกัดของโมเดลเล็ก)"
 
 
+def stats_line(stats: TurnStats, context_length: int) -> str:
+    """--debug: turn นี้เรียก tool กี่ครั้ง รอโมเดลนานแค่ไหน และ context ใกล้เต็มหรือยัง"""
+    out = "?" if stats.output_tokens is None else f"{stats.output_tokens:,}"
+    return (
+        f"🐞 tool {stats.tool_calls} ครั้ง · ถามโมเดล {stats.llm_calls} รอบ รวม {stats.model_s:.1f} วิ "
+        f"· context ~{stats.context_tokens:,}/{context_length:,} token "
+        f"({stats.context_tokens / context_length:.0%}) · โมเดลเขียน {out} token"
+    )
+
+
 def make_session(settings: Settings) -> ChatSession:
     """สร้าง ChatSession จริง — tool ⚠️ ถามผ่านช่องแชท (เทสแทนที่ด้วย LLM ปลอม)"""
     return ChatSession(settings, ask_confirm=lambda prompt: console.input(prompt, markup=False))
@@ -485,6 +495,9 @@ def chat_cmd(
     explain: bool = typer.Option(
         False, "--explain", "-e", help="โหมดอธิบาย: บอกว่าแต่ละ tool ทำอะไร ทำไม อ่านผลยังไง"
     ),
+    debug: bool = typer.Option(
+        False, "--debug", help="ท้ายแต่ละคำตอบแสดงสถิติ: จำนวน tool, เวลาที่โมเดลใช้, token"
+    ),
 ) -> None:
     """คุยกับ NTA เป็นภาษาไทย — AI บนเครื่อง (Ollama) เลือกเรียก tools เอง"""
     try:
@@ -537,6 +550,9 @@ def chat_cmd(
                           style="dim", markup=False)
         if session.foreign:
             console.print(FOREIGN_NOTE.format(words=", ".join(session.foreign)),
+                          style="dim", markup=False)
+        if debug:
+            console.print(stats_line(session.stats, session.settings.context_length),
                           style="dim", markup=False)
     console.print("👋 แล้วพบกันใหม่")
 

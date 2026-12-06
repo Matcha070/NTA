@@ -7,7 +7,7 @@ import httpx
 import openai
 import pytest
 
-from nta.agent.session import MAX_CALLS_PER_TURN, ChatSession
+from nta.agent.session import MAX_CALLS_PER_TURN, ChatSession, estimate_tokens
 from nta.agent.tool_schemas import GROUPS
 from nta.models import ToolResult
 from nta.settings import Settings
@@ -28,7 +28,9 @@ class FakeLLM:
         reply = self.replies.pop(0)
         if isinstance(reply, BaseException):  # รวม KeyboardInterrupt (ไม่ใช่ลูกของ Exception)
             raise reply
-        return SimpleNamespace(choices=[SimpleNamespace(message=reply)])
+        # usage = จำนวน token ที่ API รายงาน (ใส่ไว้ที่ reply ได้ ถ้าเทสต้องการ)
+        return SimpleNamespace(choices=[SimpleNamespace(message=reply)],
+                               usage=getattr(reply, "usage", None))
 
 
 def say(text):
@@ -713,3 +715,69 @@ def test_auto_lookup_counts_toward_the_tool_limit(ran):
     assert len(ran) == MAX_CALLS_PER_TURN  # lookup 1 + ping 14 (กฎความปลอดภัยข้อ 5)
     assert ran[0][0] == "lookup_concept"
     assert "limit" in tool_replies(s)[-1]
+
+# ---------- Phase 5: สถิติท้าย turn (nta chat --debug) ----------
+def fake_clock(*times):
+    """นาฬิกาปลอม: แต่ละรอบที่ถามโมเดลอ่านเวลา 2 ครั้ง (ก่อน/หลัง)"""
+    return iter(times).__next__
+
+
+def with_usage(reply, completion_tokens):
+    reply.usage = SimpleNamespace(prompt_tokens=0, completion_tokens=completion_tokens)
+    return reply
+
+
+def test_stats_of_a_plain_answer():
+    s = session(say("สวัสดี"))
+    s.clock = fake_clock(10.0, 12.5)
+    s.ask("หวัดดี")
+    assert s.stats.tool_calls == 0
+    assert s.stats.llm_calls == 1
+    assert s.stats.model_s == pytest.approx(2.5)
+    assert s.stats.context_tokens == estimate_tokens(s.client.requests[0]["messages"],
+                                                     s.client.requests[0]["tools"])
+
+
+def test_stats_add_up_tool_calls_and_model_rounds(ran):
+    s = session(call(("ping_host", {"target": "1.1.1.1"}), ("dns_lookup", {"target": "a.test"})),
+                say("สรุป"))
+    s.clock = fake_clock(0.0, 3.0, 3.5, 5.0)  # รอบแรก 3 วิ · รอบสอง 1.5 วิ
+    s.ask("เน็ตช้า")
+    assert s.stats.tool_calls == 2
+    assert s.stats.llm_calls == 2
+    assert s.stats.model_s == pytest.approx(4.5)
+    # context ใหญ่สุดของ turn = รอบหลัง (มีผล tool เพิ่มแล้ว)
+    last = s.client.requests[-1]
+    assert s.stats.context_tokens == estimate_tokens(last["messages"], last["tools"])
+
+
+def test_output_tokens_come_from_api_usage(ran):
+    s = session(with_usage(call(("ping_host", {"target": "1.1.1.1"})), 12),
+                with_usage(say("สรุป"), 30))
+    s.ask("ping 1.1.1.1")
+    assert s.stats.output_tokens == 42
+
+
+def test_output_tokens_unknown_when_api_does_not_say():
+    s = session(say("ok"))
+    s.ask("หวัดดี")
+    assert s.stats.output_tokens is None  # ไม่เดา — UI แสดงว่าไม่รู้
+
+
+def test_stats_start_fresh_each_turn(ran):
+    s = session(call(("ping_host", {"target": "1.1.1.1"})), say("ok"), say("ok อีกที"))
+    s.ask("ping 1.1.1.1")
+    s.ask("ขอบคุณ")
+    assert s.stats.tool_calls == 0
+    assert s.stats.llm_calls == 1
+
+
+def test_auto_lookup_and_rewrites_are_counted(ran):
+    # lookup ที่โค้ดเรียกให้ = 1 tool · คำตอบมีเลขแต่ง → ขอเขียนใหม่ = ถามโมเดลอีกรอบ
+    s = session(say("ปิงดีคือต่ำกว่า 37 ms"), say("ปิงยิ่งต่ำยิ่งดี"))
+    s.ask("ปิงคืออะไร")
+    assert s.stats.tool_calls == 1
+    assert s.stats.llm_calls == 2
+    # รอบเขียนใหม่ไม่ส่งเมนู tools จึงเล็กกว่า → ยังต้องรายงานรอบที่ใหญ่สุด
+    first = s.client.requests[0]
+    assert s.stats.context_tokens == estimate_tokens(first["messages"], first["tools"])

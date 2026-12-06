@@ -281,3 +281,37 @@ def test_switching_model_checks_context_again(chat):
     out = runner.invoke(app, ["chat"], input="/model llama3.1:8b\n/exit\n")
     assert chat["ps"] == ["qwen3:8b", "llama3.1:8b"]
     assert out.output.count(WARN) == 1
+
+
+# ---------- Phase 5: --debug สถิติท้ายแต่ละ turn ----------
+def test_stats_line_shows_calls_time_and_tokens():
+    from nta.agent.session import TurnStats
+
+    stats = TurnStats(tool_calls=2, llm_calls=3, model_s=12.34, context_tokens=2863, output_tokens=210)
+    assert cli.stats_line(stats, context_length=4096) == (
+        "🐞 tool 2 ครั้ง · ถามโมเดล 3 รอบ รวม 12.3 วิ · context ~2,863/4,096 token (70%) "
+        "· โมเดลเขียน 210 token"
+    )
+
+
+def test_stats_line_says_when_api_gives_no_token_count():
+    from nta.agent.session import TurnStats
+
+    line = cli.stats_line(TurnStats(llm_calls=1, context_tokens=100), context_length=8192)
+    assert "โมเดลเขียน ? token" in line
+
+
+def test_debug_flag_prints_stats_after_each_answer(chat, ran):
+    chat["replies"] = [call(("ping_host", {"target": "1.1.1.1"})), say("ok"), say("ok2")]
+    out = runner.invoke(app, ["chat", "--debug"], input="ping หน่อย\nขอบคุณ\n/exit\n")
+    assert out.exit_code == 0
+    lines = [line for line in out.output.splitlines() if "🐞" in line]
+    assert len(lines) == 2
+    assert "tool 1 ครั้ง · ถามโมเดล 2 รอบ" in lines[0]
+    assert "tool 0 ครั้ง · ถามโมเดล 1 รอบ" in lines[1]
+
+
+def test_no_stats_without_debug(chat, ran):
+    chat["replies"] = [say("ok")]
+    out = runner.invoke(app, ["chat"], input="หวัดดี\n/exit\n")
+    assert "🐞" not in out.output

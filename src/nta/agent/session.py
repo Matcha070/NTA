@@ -11,12 +11,15 @@
 - report_plan = แบบฟอร์ม (structured output): pydantic ตรวจ → UI แสดง 📋 / 🔄; ผิด → ส่ง error ให้แก้
 - show_report = การ์ดสรุป: pydantic + lang_check ก่อนแสดง, ตัวเลขในรายงานเข้า fact_check ด้วย
 - lookup_concept = เปิดหนังสือก่อนตอบ: คำถามความรู้ค้น docs/kb ก่อน (ตัวเลขเกณฑ์จาก kb ผ่าน fact_check)
+- self.stats = สถิติของ turn ล่าสุด (tool กี่ครั้ง, ถามโมเดลกี่รอบ, ใช้เวลา, token) ให้ --debug แสดง
 """
 
 import json
 import re
+import time
 from collections import Counter
 from collections.abc import Callable
+from dataclasses import dataclass
 
 import openai
 from pydantic import ValidationError
@@ -187,6 +190,17 @@ def _problems(e: ValidationError) -> str:
     return "; ".join(f"{'.'.join(map(str, err['loc']))}: {err['msg']}" for err in e.errors())
 
 
+@dataclass
+class TurnStats:
+    """สถิติของ 1 turn (ข้อความผู้ใช้ 1 ข้อความ) — ไว้ดูว่าช้า/เปลืองเพราะอะไร"""
+
+    tool_calls: int = 0  # รวม lookup ที่โค้ดเรียกให้ (นับในเพดาน 15 เหมือนกัน)
+    llm_calls: int = 0  # รวมรอบสะกิด/ขอเขียนใหม่
+    model_s: float = 0.0  # เวลารอโมเดลรวม (ไม่รวมเวลารัน tool)
+    context_tokens: int = 0  # ประมาณ · รอบที่ใหญ่สุดของ turn — เทียบกับ context_length
+    output_tokens: int | None = None  # จาก usage ของ API · None = API ไม่บอก (ไม่เดา)
+
+
 def _assistant_entry(msg) -> dict:
     """แปลงข้อความของโมเดลเป็น dict สำหรับเก็บในประวัติ (เขียนเองชัดๆ ไม่พึ่งรูปแบบภายในของ SDK)"""
     entry: dict = {"role": "assistant", "content": msg.content or ""}
@@ -236,6 +250,8 @@ class ChatSession:
         self.turn_start = 0  # index ของข้อความผู้ใช้ใน turn นี้ — ผลก่อนหน้านี้ย่อได้
         # สิ่งที่ผู้ใช้เห็นจริงตามลำดับ (คำถาม/แผน/tool/การ์ด/คำตอบ) — ไม่รวมข้อความสะกิดภายใน
         self.transcript: list[dict] = []
+        self.stats = TurnStats()
+        self.clock: Callable[[], float] = time.perf_counter  # เทสแทนด้วยนาฬิกาปลอม
 
     # ---------- 1 ข้อความของผู้ใช้ = 1 turn ----------
     def ask(self, user_text: str) -> str:
@@ -251,8 +267,10 @@ class ChatSession:
         self.unverified, self.foreign = [], []
         self.planned_this_turn = self.reported_this_turn = False
         self.suite_label = None
+        self.stats = TurnStats()
         seen: Counter = Counter()
         calls = self._auto_lookup(user_text)  # นับรวมในเพดาน 15 call ด้วย
+        self.stats.tool_calls = calls
         try:
             while True:
                 msg = self._complete(schemas_for(self.groups))
@@ -264,6 +282,7 @@ class ChatSession:
                         self._reply(tc.id, "Skipped: tool limit reached for this message.")
                         continue
                     calls += 1
+                    self.stats.tool_calls = calls
                     self._handle(tc, seen)
                 if calls >= MAX_CALLS_PER_TURN:
                     self.messages.append({"role": "user", "content": LIMIT_NOTE})
@@ -333,7 +352,19 @@ class ChatSession:
         }
         if tools:
             kwargs["tools"] = tools
-        return self.client.chat.completions.create(**kwargs).choices[0].message
+        start = self.clock()
+        response = self.client.chat.completions.create(**kwargs)
+        self._count(response, estimate_tokens(self.messages, tools or []), self.clock() - start)
+        return response.choices[0].message
+
+    def _count(self, response, context_tokens: int, seconds: float) -> None:
+        s = self.stats
+        s.llm_calls += 1
+        s.model_s += seconds
+        s.context_tokens = max(s.context_tokens, context_tokens)
+        out = getattr(getattr(response, "usage", None), "completion_tokens", None)
+        if out is not None:
+            s.output_tokens = (s.output_tokens or 0) + out
 
     # ---------- ตรวจใบสั่ง แล้วรัน tool ----------
     def _handle(self, tc, seen: Counter) -> None:
