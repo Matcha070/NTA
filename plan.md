@@ -575,6 +575,9 @@ Rules:
 | `udp_blocked` | iptables DROP UDP ขาออก (ยกเว้น DNS) | UDP ถูกบล็อก → เกมมีปัญหาแม้เว็บปกติ |
 | `compare_two` | สร้าง network 2 วง (ดี/แย่) ให้ client สลับได้ | ใช้ทดสอบบทสนทนาเทียบเครือข่าย |
 
+**สคริปต์:** `lab/scenarios.py list | apply <ชื่อ> | reset` (10 ตัวแรกพร้อม · far_server ใช้ web.lab.test แทน gameserver เพราะช่วง C วัดด้วย ping) · ยังขาด: bufferbloat, low_bandwidth (ต้องมี speed server ปลอมแทน speed.cloudflare.com), compare_two
+**ผลรอบแรก — rule engine `--summary` (2026-12-07): 8/10 ถูก** · ❌ `wrong_dns`: dns_lookup เห็น IP ไม่ตรง 1.1.1.1 แต่ถือว่าเป็น CDN → engine โทษ TCP/firewall · ❌ `isp_slow`: ช่วง B +150 ms พอดีเกณฑ์ `slow_ms` (> 150) → ยังเขียว (1.1.1.1 เป็น anycast ปกติ 5–30 ms ควรมีเกณฑ์ช่วง B แยก?) · จุดเล็ก: lan_jitter บนเครื่องสาย LAN ได้คำแนะนำ "สัญญาณแรงแต่ยังแย่" ทั้งที่อ่าน Wi-Fi ไม่ได้
+
 - [ ] `lab/run_eval.py`: แต่ละ scenario ส่งข้อความผู้ใช้ตามสคริปต์ (รวมตอบคำถามกลับและ "พร้อม" อัตโนมัติ) × (rule engine, `qwen3:4b`, `qwen3:8b`, โมเดลอื่นที่อยากลอง) → ตาราง: ระบุต้นเหตุถูกไหม, จำนวน tool calls, เวลา, guardrail ต้องช่วยกี่ครั้ง, ตัวเลขใน report ตรงกับผล tool ไหม (ตรวจการมั่ว)
 **เสร็จเมื่อ:** agent ถูก ≥ 10/12 scenario วินิจฉัย และทำ `compare_two` ได้จบ — เก็บผลใน README
 
