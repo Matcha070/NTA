@@ -55,8 +55,8 @@ What you can do in each reply:
 - Ask the user a short question when you need information (which game/server, which network, \
 when the problem happens). Asking ends your turn.
 - Investigate with tools. Start with the core tools; call enable_tools to unlock more groups: \
-connectivity, performance, nat, history (background monitor). For anything needing 3+ tool calls, call report_plan first; \
-call it again if results change your plan. When the investigation reaches a conclusion, \
+connectivity, performance, nat, history (background monitor). For anything needing 3+ tool \
+calls, call report_plan first; call it again if results change your plan. When the investigation reaches a conclusion, \
 call show_report.
 - Ask the user to do something you cannot (switch Wi-Fi, move closer to the router, plug in a \
 cable), then end your turn and continue when they reply.
@@ -68,9 +68,11 @@ TCP port → HTTP/TLS. Stop at the first broken layer: that is the root cause.
 C distance/server. Check wifi_info and network_usage early.
 - Games: check UDP/NAT with stun_nat_check when matchmaking or voice chat is a problem.
 - Comparing networks (e.g. dorm Wi-Fi vs phone hotspot): if the user says both are already \
-measured, call compare_snapshots with those labels now. Otherwise run_test_suite with a label for the current network (assume it is the first network \
-the user named; do not ask), ask the user to switch and end your turn; when they reply (e.g. \
-"พร้อม"), run_test_suite with the other label and the same target, then compare_snapshots. \
+measured, call compare_snapshots with those labels now. Otherwise: Ask which network the user \
+is on now unless they already said (the Wi-Fi name cannot tell a dorm from a hotspot), and end \
+your turn. Then run_test_suite with that label, ask the user to switch and end your turn; when \
+they reply (e.g. "พร้อม"), run_test_suite with the other label and the same target, then \
+compare_snapshots with the two labels measured in this chat. \
 Remind the user to test from the same spot and close in time. Use list_snapshots to reuse saved \
 results.
 - Bad times of day: start_monitor (history group); later answer from get_monitor_results.
@@ -107,6 +109,20 @@ PLACEHOLDER = re.compile(r"(^|\.)(example\.(com|net|org)|example|invalid)$")
 INVENTED = (
     "Skipped: '{target}' looks invented (a reserved example domain the user never typed). "
     "Never invent a server name: ask the user which server or game, or measure without a target."
+)
+# speed test ~300 MB: รันเฉพาะเมื่อผู้ใช้พูดถึงความเร็วเอง (ลองจริง: โมเดลเปิดเองบน hotspot)
+SPEED_WORDS = re.compile(
+    r"ความเร็ว|speed|bandwidth|mbps|download|upload|ดาวน์โหลด|อัปโหลด|อัพโหลด", re.IGNORECASE
+)
+NO_SPEED = (
+    "Note: include_bandwidth was dropped — a speed test uses ~300 MB and the user did not ask "
+    "about speed. Result without it:\n"
+)
+OLD_LABEL = (
+    "Skipped: {old} was not measured in this chat (measured here: {here}). It is an older saved "
+    "result, maybe from another network or day. Compare the labels measured here; if the user "
+    "said one was named wrong, explain which is which. Call again only if the user wants the "
+    "older result."
 )
 SWITCH_FIRST = (
     "Skipped: '{done}' was already measured in this message, so the user is still on that "
@@ -195,6 +211,8 @@ class ChatSession:
         self.report: Report | None = None  # รายงานล่าสุดของแชท (ให้ /save)
         self.reported_this_turn = False
         self.suite_label: str | None = None  # label ที่ run_test_suite วัดไปแล้วใน turn นี้
+        self.measured: list[str] = []  # label ที่วัดในแชทนี้ (ทั้งแชท) — กันเทียบกับของเก่า
+        self.old_warned: set[str] = set()  # label เก่าที่เตือนไปแล้ว → เรียกซ้ำ = ตั้งใจ
         self.groups: set[str] = {"core"}
         self.unverified: list[str] = []  # ตัวเลขในคำตอบล่าสุดที่หาไม่เจอในหลักฐาน
         self.foreign: list[str] = []  # คำภาษาอื่นที่ยังเหลือในคำตอบล่าสุด (หลังขอให้เขียนใหม่แล้ว)
@@ -341,6 +359,18 @@ class ChatSession:
                 self._record_tool(name, args, "skipped", "รอผู้ใช้สลับเครือข่ายก่อน")
                 return self._reply(tc.id, SWITCH_FIRST.format(done=self.suite_label, label=label))
             self.suite_label = label
+        note = ""
+        if args.get("include_bandwidth") not in (None, False) and not SPEED_WORDS.search(self._typed()):
+            del args["include_bandwidth"]
+            note = NO_SPEED
+        if name == "compare_snapshots" and self.measured:
+            old = [str(args.get(k, "")).strip() for k in ("label_a", "label_b")]
+            old = [x for x in old if x not in self.measured and x not in self.old_warned]
+            if old:
+                self.old_warned |= set(old)
+                self._record_tool(name, args, "skipped", "ถามย้ำ: เทียบกับผลวัดเก่า ไม่ใช่ที่วัดในแชทนี้")
+                return self._reply(tc.id, OLD_LABEL.format(old=", ".join(old),
+                                                           here=", ".join(self.measured)))
         if needs_confirm(name, args) and not confirm(name, args, ask=self.ask_confirm):
             self._record_tool(name, args, "skipped", "ผู้ใช้ไม่อนุญาตให้วัด")
             return self._reply(tc.id, "User declined this test. Continue without it.")
@@ -353,15 +383,22 @@ class ChatSession:
             self._record_tool(name, args, "error", f"{type(e).__name__}: {e}")
             return self._reply(tc.id, f"ERROR: {name} failed: {type(e).__name__}: {e}")
         self._record_tool(name, args, result.status, result.summary, result.data)
-        self._reply(tc.id, result.model_dump_json(exclude={"raw", "duration_ms"}))
+        if name == "run_test_suite" and result.status not in ("error", "fail"):
+            label = str(args.get("label", "")).strip()
+            if label not in self.measured:
+                self.measured.append(label)
+        self._reply(tc.id, note + result.model_dump_json(exclude={"raw", "duration_ms"}))
+
+    def _typed(self) -> str:
+        """ทุกข้อความที่ผู้ใช้พิมพ์เองในแชทนี้ (ตัวเล็ก) — ไม่รวมข้อความสะกิดภายใน"""
+        return " ".join(e["text"].lower() for e in self.transcript if e["kind"] == "user")
 
     def _invented(self, target: object) -> bool:
         """target เป็นโดเมนตัวอย่างที่ผู้ใช้ไม่เคยพิมพ์เอง = โมเดลแต่ง (พิมพ์เอง = ตั้งใจวัดจริง)"""
         if not isinstance(target, str):
             return False
         host = target.strip().lower().rstrip(".")
-        typed = " ".join(e["text"].lower() for e in self.transcript if e["kind"] == "user")
-        return bool(PLACEHOLDER.search(host)) and host not in typed
+        return bool(PLACEHOLDER.search(host)) and host not in self._typed()
 
     def _record_tool(self, name: str, args: dict, status: str, summary: str,
                      data: dict | None = None) -> None:

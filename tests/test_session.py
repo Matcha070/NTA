@@ -522,6 +522,9 @@ def test_system_prompt_has_the_lessons_from_real_runs():
     assert "run only the tool that answers it" in SYSTEM_PROMPT
     assert "Answer what the user asked first" in SYSTEM_PROMPT
     assert "Never invent a server name" in SYSTEM_PROMPT
+    # ลองจริง: กฎ "assume ... do not ask" ทำให้ hotspot ถูกตั้งชื่อเป็น home_wifi
+    assert "Ask which network the user is on now" in SYSTEM_PROMPT
+    assert "do not ask)" not in SYSTEM_PROMPT
 
 
 SUITE_DORM = ("run_test_suite", {"label": "หอ", "target": "example-game.test"})
@@ -571,6 +574,45 @@ def test_real_or_user_typed_targets_still_run(ran, target):
     s = session(call(("ping_host", {"target": target})), say("ok"))
     s.ask("ping example.com หน่อย")  # ผู้ใช้พิมพ์ example.com เอง = ตั้งใจวัดเว็บนั้นจริง
     assert [kw["target"] for _, kw in ran] == [target]
+
+
+# ---------- Matcha ลองจริงรอบ 2: label เดาผิด · เทียบกับของเก่า · speed test ที่ไม่ได้ขอ ----------
+def test_speed_test_is_dropped_when_the_user_did_not_ask_for_speed(ran):
+    """โมเดลใส่ include_bandwidth=True เอง → ~300 MB บน hotspot · ไม่ถามยืนยัน (answers ว่าง)"""
+    s = session(call(("run_test_suite", {"label": "หอ", "include_bandwidth": True})), say("ok"),
+                answers=())
+    s.ask("เน็ตหอกับ hotspot อันไหนเล่นเกมดีกว่า")
+    assert ran == [("run_test_suite", {"label": "หอ"})]
+    assert "speed" in tool_replies(s)[0]
+
+
+@pytest.mark.parametrize("text", ["วัดความเร็วเน็ตหอด้วย", "ขอ speed test", "download ได้กี่ Mbps"])
+def test_speed_test_still_asks_when_the_user_wants_speed(ran, text):
+    s = session(call(("run_test_suite", {"label": "หอ", "include_bandwidth": True})), say("ok"),
+                answers=("y",))
+    s.ask(text)
+    assert ran == [("run_test_suite", {"label": "หอ", "include_bandwidth": True})]
+
+
+def test_comparing_with_an_older_label_is_questioned_once(ran):
+    """วัด home_wifi + dorm_wifi ในแชทนี้ แต่โมเดลเทียบกับ 'hotspot' อันเก่าจากแชทก่อน"""
+    old = ("compare_snapshots", {"label_a": "hotspot", "label_b": "dorm_wifi"})
+    s = session(call(("run_test_suite", {"label": "home_wifi"})), say("สลับเน็ตแล้วบอกนะ"),
+                call(("run_test_suite", {"label": "dorm_wifi"})), call(old), call(old), say("เทียบแล้ว"))
+    s.ask("เทียบหอกับ hotspot")
+    s.ask("ที่วัดเมื่อกี้คือ hotspot ตอนนี้ต่อหอแล้ว")
+    assert [name for name, _ in ran] == ["run_test_suite", "run_test_suite", "compare_snapshots"]
+    note = tool_replies(s)[2]
+    assert "not measured in this chat" in note and "home_wifi" in note and "dorm_wifi" in note
+
+
+def test_comparing_labels_measured_in_this_chat_runs_at_once(ran):
+    s = session(call(("run_test_suite", {"label": "หอ"})), say("สลับ"),
+                call(("run_test_suite", {"label": "hotspot"})),
+                call(("compare_snapshots", {"label_a": "หอ", "label_b": "hotspot"})), say("เทียบแล้ว"))
+    s.ask("เทียบหอกับ hotspot")
+    s.ask("พร้อม")
+    assert [name for name, _ in ran] == ["run_test_suite", "run_test_suite", "compare_snapshots"]
 
 
 def test_compare_saved_results_without_enabling_a_group(ran):
