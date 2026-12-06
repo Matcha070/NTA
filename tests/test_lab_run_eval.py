@@ -136,3 +136,46 @@ def test_compare_two_row_says_if_the_compare_tool_was_used():
     r = ev.row("compare_two", "m", result("หอดีกว่า", tools=["run_test_suite"]))
     assert r["cause"].startswith("[compare_snapshots ✗] หอดีกว่า")
     assert not ev.row("dns_down", "m", result("DNS"))["cause"].startswith("[")
+
+
+def test_each_finished_exam_is_on_disk_before_the_next_starts(monkeypatch, tmp_path):
+    # process ถูกปิดทิ้ง = finally ไม่ทำงาน → ข้อที่เสร็จแล้วต้องอยู่ในไฟล์อยู่แล้ว
+    monkeypatch.setattr(ev, "OUT_DIR", tmp_path)
+    monkeypatch.setattr(ev.sc, "apply", lambda name: None)
+    monkeypatch.setattr(ev.sc, "reset", lambda: None)
+    monkeypatch.setattr(ev.sc, "SCENARIOS", {"dns_down": None, "web_500": None})
+    seen_on_disk = []
+
+    def fake_talk(model, exam):
+        files = list(tmp_path.glob("eval-*.json"))
+        seen_on_disk.append(len(json.loads(files[0].read_text(encoding="utf-8"))) if files else 0)
+        return result("DNS")
+    monkeypatch.setattr(ev, "talk", fake_talk)
+    ev.run(["m1"], ["dns_down", "web_500"])
+    assert seen_on_disk == [0, 1]
+    assert len(list(tmp_path.glob("eval-*.json"))) == 1  # ไฟล์เดียวต่อรอบ เขียนทับเพิ่มทีละข้อ
+
+
+@pytest.mark.parametrize(("fake", "says"), [
+    (lambda *a, **k: (_ for _ in ()).throw(FileNotFoundError()), "Docker Desktop"),
+    (lambda *a, **k: SimpleNamespace(returncode=1, stdout=""), "Docker Desktop"),
+    (lambda *a, **k: SimpleNamespace(returncode=0, stdout="nta-lab-client-1\n"), "hotspot"),
+])
+def test_lab_ready_explains_what_is_missing(monkeypatch, fake, says):
+    monkeypatch.setattr(ev.subprocess, "run", fake)
+    assert says in ev.lab_ready()
+
+
+def test_lab_ready_when_every_box_is_up(monkeypatch):
+    names = "\n".join(ev.sc.container(b) for b in
+                      ("client", "router", "hotspot", "dns", "inet", "web", "ollama-proxy"))
+    monkeypatch.setattr(ev.subprocess, "run",
+                        lambda *a, **k: SimpleNamespace(returncode=0, stdout=names))
+    assert ev.lab_ready() is None
+
+
+def test_main_stops_before_running_when_the_lab_is_down(monkeypatch, capsys):
+    monkeypatch.setattr(ev, "lab_ready", lambda: "Docker ไม่ตอบ — เปิด Docker Desktop ก่อน")
+    monkeypatch.setattr(ev, "run", lambda *a: pytest.fail("ไม่ควรเริ่มรัน"))
+    assert ev.main(["--only", "dns_down"]) == 3
+    assert "Docker Desktop" in capsys.readouterr().out

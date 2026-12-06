@@ -158,6 +158,7 @@ def table(rows: list[dict]) -> str:
 
 def run(models: list[str], names: list[str]) -> list[dict]:
     rows, raw = [], []
+    path = OUT_DIR / f"eval-{datetime.now():%Y%m%d-%H%M%S}.json"
     try:
         for name in names:
             for model in models:
@@ -167,14 +168,33 @@ def run(models: list[str], names: list[str]) -> list[dict]:
                 raw.append({"scenario": name, "model": model, **result})
                 rows.append(row(name, model, result))
                 print(f"  {rows[-1]['score']} {rows[-1]['cause']}", flush=True)
+                # บันทึกทุกข้อ: รอบเต็มใช้ ~40 นาที ถ้าโปรแกรม/Docker ดับกลางทาง ข้อที่เสร็จแล้วไม่หาย
+                # (finally ไม่ช่วยถ้า process ถูกปิดทิ้ง — ลองจริงแล้วหายหมด)
+                OUT_DIR.mkdir(parents=True, exist_ok=True)
+                path.write_text(json.dumps(raw, ensure_ascii=False, indent=1), encoding="utf-8")
     finally:
         sc.reset()  # Ctrl+C / พังกลางทาง ก็ต้องคืน lab
         if raw:
-            OUT_DIR.mkdir(parents=True, exist_ok=True)
-            path = OUT_DIR / f"eval-{datetime.now():%Y%m%d-%H%M%S}.json"
-            path.write_text(json.dumps(raw, ensure_ascii=False, indent=1), encoding="utf-8")
             print(f"💾 ผลเต็ม: {path}")
     return rows
+
+
+def lab_ready() -> str | None:
+    """None = พร้อม · ข้อความ = ทำไมยังไม่พร้อม (เช็คก่อนเริ่มรอบยาว แทนที่จะพังกลางทาง)"""
+    try:
+        done = subprocess.run(["docker", "ps", "--format", "{{.Names}}"], capture_output=True,
+                              text=True, timeout=30, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return "เรียกคำสั่ง docker ไม่ได้ — ติดตั้ง/เปิด Docker Desktop ก่อน"
+    if done.returncode != 0:
+        return "Docker ไม่ตอบ — เปิด Docker Desktop ก่อน"
+    up = set(done.stdout.split())
+    missing = [box for box in ("client", "router", "hotspot", "dns", "inet", "web", "ollama-proxy")
+               if sc.container(box) not in up]
+    if missing:
+        return (f"lab ยังไม่ครบ (ขาด {', '.join(missing)}) — "
+                "docker compose -f lab/docker-compose.yml up -d --build")
+    return None
 
 
 def main(argv: list[str]) -> int:
@@ -189,6 +209,9 @@ def main(argv: list[str]) -> int:
         print(f"ไม่รู้จัก: {', '.join(bad)} · scenario ที่มี: {', '.join(EXAMS)}")
         return 2
     sys.stdout.reconfigure(encoding="utf-8")
+    if problem := lab_ready():
+        print(f"❌ {problem}")
+        return 3
     print(table(run(models, names)))
     return 0
 
