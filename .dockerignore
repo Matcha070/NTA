@@ -1,0 +1,8 @@
+# ส่งเข้า docker build เฉพาะที่ต้องใช้ติดตั้ง NTA — อย่างอื่นห้ามติดไป
+# (data/ มีผลวัดเครือข่ายจริงของผู้ใช้, .env มีค่าตั้งส่วนตัว)
+*
+!pyproject.toml
+!README.md
+!src/
+!lab/client/
+**/__pycache__

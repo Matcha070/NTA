@@ -193,10 +193,26 @@ def test_bad_certificate():
 
 # ---------- ข้อสังเกตรอง (ไม่หยุดการไล่) ----------
 def test_weak_wifi_is_a_warning_when_everything_works():
-    r = quick_diagnose(check_results(wifi=res("wifi_info", "warn", summary="-78 dBm อ่อน")))
+    r = quick_diagnose(check_results(wifi=WEAK_WIFI))
     assert r.status == "warn"
     assert "Wi-Fi" in r.findings[0].where
     assert "-78 dBm" in r.headline
+
+
+# เครื่องที่ใช้สาย LAN (หรือไม่มีตัวอ่าน Wi-Fi) → wifi_info เป็น ⚠️ "อ่านไม่ได้" แต่ไม่ใช่ Wi-Fi อ่อน
+WEAK_WIFI = res("wifi_info", "warn", summary="-78 dBm อ่อน", connected=True)
+UNREADABLE_WIFI = res("wifi_info", "warn", summary="อ่านข้อมูล Wi-Fi ไม่ได้: ไม่มี nmcli",
+                      connected=None)
+
+
+def test_unreadable_wifi_is_not_weak_wifi():
+    r = quick_diagnose(check_results(wifi=UNREADABLE_WIFI))
+    assert r.status == "pass"
+    assert r.headline.startswith("✅")
+    assert not any("ใกล้ router" in f.advice for f in r.findings)
+    note = next(f for f in r.findings if "wifi_info" in f.evidence)
+    assert note.severity == "info"
+    assert "อ่านข้อมูล Wi-Fi ไม่ได้" in note.what
 
 
 def test_unstable_internet_ping_suggests_perf():
@@ -249,7 +265,7 @@ def test_slow_empty_input():
 
 def test_segment_a_with_weak_wifi_blames_signal():
     r = slow_diagnose(perf_results(
-        segment=segments("A"), wifi=res("wifi_info", "warn", summary="-78 dBm อ่อน"),
+        segment=segments("A"), wifi=WEAK_WIFI,
     ))
     assert r.status == "warn"
     root = r.findings[0]
@@ -264,6 +280,12 @@ def test_segment_a_with_strong_wifi_points_to_crowding():
     r = slow_diagnose(perf_results(segment=segments("A")))
     assert "แออัด" in r.findings[0].advice
     assert "เครื่องอื่น" in r.findings[0].advice
+
+
+def test_segment_a_with_unreadable_wifi_does_not_blame_signal():
+    r = slow_diagnose(perf_results(segment=segments("A"), wifi=UNREADABLE_WIFI))
+    assert "ใกล้ router" not in r.findings[0].advice
+    assert "แออัด" in r.findings[0].advice
 
 
 def test_segment_b_is_isp_or_dorm():

@@ -5,6 +5,6 @@ FROM alpine:3.22
 RUN apk add --no-cache \
         iproute2 iproute2-tc iptables \
         iputils-ping traceroute bind-tools \
-        dnsmasq socat nginx
+        dnsmasq socat nginx openssl coturn
 
 CMD ["sleep", "infinity"]

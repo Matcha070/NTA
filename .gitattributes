@@ -1,0 +1,3 @@
+# ไฟล์ที่รันใน container Linux ต้องเป็น LF เสมอ (CRLF ทำให้ shell script พัง: "\r: not found")
+*.sh text eol=lf
+lab/** text eol=lf

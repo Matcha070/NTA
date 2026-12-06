@@ -1,8 +1,10 @@
 # NTA Network Lab (Phase 6) — เครือข่ายจำลองที่ปิดตาย ไม่ออกเน็ตจริง
 #
-#  [probe/client .10] ─┐                         ┌─ [inet .10: 1.1.1.1, 8.8.8.8, 9.9.9.9 = DNS สาธารณะ]
-#  [dns .53]  ─────────┴ lan 192.168.50.0/24 ── [router .1] ── wan 198.51.100.0/24 ─┼─ [web .80: web.lab.test]
-#                                                         └─ [gameserver .70: game.lab.test]
+#                    lan 192.168.50.0/24                 wan 198.51.100.0/24
+#  [client .10: NTA] ──┐                          ┌── [inet .10: 1.1.1.1, 8.8.8.8, 9.9.9.9 = DNS สาธารณะ]
+#  [dns .53] ──────────┼──── [router .1 / .1] ────┼── [web .80: web.lab.test (http + https)]
+#  [ollama-proxy .5] ──┘                          └── [gameserver .70: game.lab.test]
+#        └─ hostlink → Ollama บนเครื่องเรา (port 11434 เท่านั้น)
 #
 # - ไม่ออกเน็ตจริงเพราะ route ที่เราจัดเอง: ทุกเครื่องมี default route ไปที่ router ของ lab
 #   และ router ไม่มี default route เลย (ลบของ Docker ทิ้ง) → ไปได้แค่ 1.1.1.1 / 8.8.8.8 / wan
@@ -48,6 +50,7 @@ services:
 
   # "อินเทอร์เน็ต": สวมเลข 1.1.1.1 / 8.8.8.8 / 9.9.9.9 และเป็น DNS สาธารณะของ lab
   # รู้จักแค่ชื่อในรายการ · ชื่ออื่นตอบ NXDOMAIN (ไม่มีชื่อนี้) เหมือน DNS จริง
+  # (google.com ฯลฯ = ชื่อที่ dns_benchmark ถาม → ชี้ไป web · stun.* = STUN server บนตัวนี้)
   inet:
     <<: *netbox
     hostname: inet
@@ -60,9 +63,20 @@ services:
         set -e
         for ip in 1.1.1.1 8.8.8.8 9.9.9.9; do ip addr add $$ip/32 dev lo; done
         ip route replace default via 198.51.100.1
+        # STUN server (แบบของ Google/Cloudflare) — บอกเครื่องที่ถามว่า "เห็นคุณมาจาก IP:port ไหน"
+        for port in 3478 19302; do
+          turnserver --stun-only --no-cli --no-tls --no-dtls --listening-port $$port --log-file stdout &
+        done
         exec dnsmasq -k --no-resolv --no-hosts --log-queries --log-facility=- \
           --address=/web.lab.test/198.51.100.80 \
           --address=/game.lab.test/198.51.100.70 \
+          --address=/stun.l.google.com/198.51.100.10 \
+          --address=/stun.cloudflare.com/198.51.100.10 \
+          --address=/google.com/198.51.100.80 \
+          --address=/youtube.com/198.51.100.80 \
+          --address=/facebook.com/198.51.100.80 \
+          --address=/wikipedia.org/198.51.100.80 \
+          --address=/github.com/198.51.100.80 \
           --address=/connectivitycheck.gstatic.com/198.51.100.80 \
           --address=/www.msftconnecttest.com/198.51.100.80 \
           --address=/#/
@@ -82,13 +96,25 @@ services:
         ip route replace default via 192.168.50.1
         exec dnsmasq -k --no-resolv --no-hosts --log-queries --log-facility=- --server=1.1.1.1
 
+  # สร้าง CA + ใบรับรองของ lab ครั้งเดียวลง volume "pki" แล้วจบ (ไม่ต่อ network ไหนเลย)
+  pki:
+    <<: *netbox
+    network_mode: none
+    volumes:
+      - pki:/pki
+      - ./pki/make-certs.sh:/make-certs.sh:ro
+    command: ["sh", "/make-certs.sh"]
+
   web:
     <<: *netbox
     hostname: web
+    depends_on:
+      pki: {condition: service_completed_successfully}
     networks:
       wan: {ipv4_address: 198.51.100.80}
     volumes:
       - ./web/default.conf:/etc/nginx/http.d/default.conf:ro
+      - pki:/pki:ro
     command:
       - sh
       - -c
@@ -113,19 +139,37 @@ services:
         socat UDP-RECVFROM:7777,fork EXEC:cat &
         exec socat TCP-LISTEN:7777,fork,reuseaddr EXEC:cat
 
-  # เครื่องทดสอบเส้นทาง (ชั่วคราว) — รอบถัดไปจะเป็น client ที่มี NTA
-  probe:
-    <<: *netbox
-    hostname: probe
+  # เครื่องของ "ผู้ใช้" ที่มี NTA จริง (ตั้ง gateway / DNS / CA / ทางไป Ollama ใน entrypoint.sh)
+  client:
+    build:
+      context: ..
+      dockerfile: lab/client/Dockerfile
+    image: nta-lab/client
+    hostname: client
+    cap_add: [NET_ADMIN]  # ตั้ง route ของตัวเอง + scenario lan_jitter / no_gateway
+    init: true
+    depends_on:
+      pki: {condition: service_completed_successfully}
+      ollama-proxy: {condition: service_started}
     networks:
       lan: {ipv4_address: 192.168.50.10}
-    command:
-      - sh
-      - -c
-      - |
-        set -e
-        ip route replace default via 192.168.50.1
-        exec sleep infinity
+    volumes:
+      - pki:/pki:ro
+
+  # ทางเดียวที่ออกจาก lab ได้: ส่งต่อเฉพาะ port 11434 ไป Ollama บนเครื่องเรา
+  # (Ollama ยังฟังแค่ 127.0.0.1 — Docker Desktop พาไปถึงผ่าน host.docker.internal)
+  ollama-proxy:
+    <<: *netbox
+    hostname: ollama-proxy
+    sysctls:
+      net.ipv4.ip_forward: 0  # ไม่ใช่ router: ห้ามส่งต่อ packet ของ lab ออกเน็ตจริง
+    networks:
+      lan: {ipv4_address: 192.168.50.5}
+      hostlink: {}
+    command: ["socat", "TCP-LISTEN:11434,fork,reuseaddr", "TCP:host.docker.internal:11434"]
+
+volumes:
+  pki:  # CA + ใบรับรองของ lab (ลบด้วย down -v แล้วจะสร้างใหม่)
 
 networks:
   lan:
@@ -138,3 +182,4 @@ networks:
       config:
         - subnet: 198.51.100.0/24
           gateway: 198.51.100.254
+  hostlink: {}  # ของ ollama-proxy ตัวเดียว (ไปหา host.docker.internal)

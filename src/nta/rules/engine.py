@@ -272,7 +272,10 @@ def _side_notes(by: dict[str, ToolResult]) -> list[Finding]:
     notes = []
     for key, r in by.items():
         tool = r.tool
-        if r.status == "warn":
+        if key == "wifi_info" and r.status == "warn" and not _weak_wifi(by):
+            # อ่าน Wi-Fi ไม่ได้ (เช่นใช้สาย LAN) = ตรวจไม่ได้ ไม่ใช่ Wi-Fi อ่อน
+            notes.append(Finding("info", tool, r.summary, "ผลส่วนนี้ไม่นับในการวินิจฉัย", [tool]))
+        elif r.status == "warn":
             where, lead, advice = SIDE_NOTES.get(
                 key, (tool, tool, f"ดูรายละเอียดด้วย nta tool {tool}")
             )
@@ -347,7 +350,8 @@ STRONG_WIFI_ADVICE = (
 
 def _weak_wifi(by: dict[str, ToolResult]) -> bool:
     wifi = by.get("wifi_info")
-    return bool(wifi and wifi.status in ("warn", "fail"))
+    # ต้องรู้ว่าต่อ Wi-Fi อยู่จริง — ⚠️ "อ่าน Wi-Fi ไม่ได้" (เช่นเครื่องใช้สาย LAN) ไม่ใช่สัญญาณอ่อน
+    return bool(wifi and wifi.status in ("warn", "fail") and wifi.data.get("connected") is True)
 
 
 def _check_segment(by: dict[str, ToolResult]) -> Finding | None:
