@@ -1,0 +1,25 @@
+# Phase 5: คำถามความรู้ ("คืออะไร") → โค้ดค้น kb ให้ก่อนถามโมเดล โมเดลแค่ตอบตามหน้า kb
+# (ลองจริง: โมเดลไม่เรียก lookup_concept เองแล้วแต่งเกณฑ์ 50/100 ms 3/3 รอบ)
+# ตัวเลขเกณฑ์จาก kb (150 ms) อยู่ในผล tool → fact_check ยอมรับ ไม่นับเป็นตัวเลขที่แต่งเอง
+name: ถามความรู้ ค้น kb แล้วตอบด้วยเกณฑ์จาก kb
+tools:
+  lookup_concept:
+    status: pass
+    summary: "เจอ 1 หน้า: Latency (ping)"
+    data:
+      pages:
+        - slug: latency
+          title: Latency (ping)
+          summary: เวลาที่ข้อมูลเดินทางไปถึงปลายทางแล้วกลับมา หน่วยเป็น ms
+          body: "ค่ากลางเกิน 150 ms = ช้าตลอด เกมเริ่มเล่นยาก"
+turns:
+  - user: ปิงคืออะไร สูงแค่ไหนถึงแย่
+    model:
+      - say: ปิง (latency) คือเวลาไป-กลับของข้อมูล ถ้าค่ากลางเกิน 150 ms เกมจะเริ่มเล่นยากครับ
+    expect:
+      ran: [lookup_concept]
+      tool_replies_have: ["150 ms"]
+      answer_has: ["150 ms"]
+      transcript: [user, tool, nta]
+      unverified: []
+      llm_calls: 1

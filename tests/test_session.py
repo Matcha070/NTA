@@ -525,6 +525,8 @@ def test_system_prompt_has_the_lessons_from_real_runs():
     # ลองจริง: กฎ "assume ... do not ask" ทำให้ hotspot ถูกตั้งชื่อเป็น home_wifi
     assert "Ask which network the user is on now" in SYSTEM_PROMPT
     assert "do not ask)" not in SYSTEM_PROMPT
+    # Phase 5: คำถามความรู้ → ค้น kb ก่อน แล้วตอบตามนั้น (RAG ลดการมั่ว)
+    assert "call lookup_concept first" in SYSTEM_PROMPT
 
 
 SUITE_DORM = ("run_test_suite", {"label": "หอ", "target": "example-game.test"})
@@ -637,3 +639,44 @@ def test_real_client_points_at_ollama():
     s = ChatSession(Settings())
     assert str(s.client.base_url).startswith("http://localhost:11434/v1")
     assert s.client.api_key == "ollama"  # Ollama ไม่ใช้ key จริง แต่ SDK บังคับให้มีค่า
+
+
+# ---------- Phase 5: คำถามความรู้ → ค้น kb ให้ก่อนถามโมเดล (RAG แบบบังคับ) ----------
+# ลองจริง 3/3 รอบ: "ปิงคืออะไร" โมเดลไม่เรียก lookup_concept แล้วแต่งเกณฑ์ 50/100 ms เอง
+@pytest.mark.parametrize("text", ["ปิงคืออะไร", "jitter กับ latency ต่างกันยังไง",
+                                  "NAT หมายถึงอะไร", "What is jitter?"])
+def test_concept_question_is_looked_up_before_the_model(ran, text):
+    s = session(say("ตอบ"))
+    s.ask(text)
+    assert ran == [("lookup_concept", {"question": text})]
+    first = s.client.requests[0]["messages"]  # โมเดลเห็นหน้า kb ตั้งแต่รอบแรก
+    assert first[-2]["tool_calls"][0]["function"]["name"] == "lookup_concept"
+    assert first[-1]["role"] == "tool" and "lookup_concept ok" in first[-1]["content"]
+    assert first[-1]["tool_call_id"] == first[-2]["tool_calls"][0]["id"]
+    assert [e["kind"] for e in s.transcript] == ["user", "tool", "nta"]
+
+
+@pytest.mark.parametrize("text", ["ping 1.1.1.1 หน่อย", "ทำไมเน็ตช้า",
+                                  "เน็ตหอกับ hotspot อันไหนดีกว่า"])
+def test_other_messages_are_not_looked_up(ran, text):
+    session(say("ok")).ask(text)
+    assert ran == []
+
+
+def test_no_kb_page_adds_nothing(monkeypatch):
+    monkeypatch.setitem(TOOL_REGISTRY, "lookup_concept", lambda **kw: ToolResult(
+        tool="lookup_concept", status="fail", summary="ไม่มีหน้า", data={"pages": []},
+        duration_ms=1))
+    s = session(say("ok"))
+    s.ask("อธิบายผลให้หน่อย")  # มีคำว่าอธิบาย แต่ไม่ใช่เรื่องใน kb
+    assert not any(m["role"] == "tool" for m in s.messages)
+    assert [e["kind"] for e in s.transcript] == ["user", "nta"]
+
+
+def test_auto_lookup_counts_toward_the_tool_limit(ran):
+    batch = call(*[("ping_host", {"target": f"h{i}.test"}) for i in range(MAX_CALLS_PER_TURN)])
+    s = session(batch, say("สรุป"))
+    s.ask("ปิงคืออะไร วัดให้หน่อย")
+    assert len(ran) == MAX_CALLS_PER_TURN  # lookup 1 + ping 14 (กฎความปลอดภัยข้อ 5)
+    assert ran[0][0] == "lookup_concept"
+    assert "limit" in tool_replies(s)[-1]

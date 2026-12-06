@@ -14,6 +14,7 @@ from nta.tools.connectivity.dns_check import RECORD_TYPES
 from nta.tools.connectivity.http import SCHEMES
 from nta.tools.history.monitor_results import HOURS_MAX as RESULTS_HOURS_MAX
 from nta.tools.history.snapshots import LIST_MAX
+from nta.tools.knowledge.lookup import QUESTION_MAX
 from nta.validation import HOPS_MAX, LABEL_MAX, MONITOR_MAX_S, MONITOR_MIN_S, PING_COUNT_MAX
 
 # ลำดับในแต่ละกลุ่ม = ลำดับที่ส่งให้โมเดล (core มาก่อนเสมอ)
@@ -23,6 +24,7 @@ GROUPS: dict[str, tuple[str, ...]] = {
         # เทียบเครือข่าย + ดูผลเก่า — ลองกับ qwen3:8b: อยู่หลัง enable_tools แล้วโมเดลไม่รู้ว่ามี
         # → ถามกลับ / พูดว่า "กำลังวัด" แต่ไม่เรียก / หยิบ tool ที่มองเห็นมาตอบแทน
         "run_test_suite", "list_snapshots", "compare_snapshots", "get_monitor_results",
+        "lookup_concept",  # คำถามความรู้มาได้ตั้งแต่ข้อความแรก
         "enable_tools", "report_plan", "show_report",
     ),
     "connectivity": ("captive_portal_check", "tcp_port_check", "http_check", "traceroute"),
@@ -74,6 +76,11 @@ _ALL = [
                       "description": "a hostname such as github.com — not an IP address"},
            "record": {"type": "string", "enum": list(RECORD_TYPES)}},
           ("target",)),
+    _tool("lookup_concept", "Search NTA's Thai knowledge base for a networking concept (latency, "
+          "jitter, packet loss, NAT, ...). Returns the best page in full; base your answer on it.",
+          {"question": {"type": "string", "maxLength": QUESTION_MAX,
+                        "description": "the user's question or the concept name, in the user's words"}},
+          ("question",)),
     _tool("enable_tools", "Unlock more tool groups for the next steps: connectivity (TCP, HTTPS, "
           "traceroute, captive portal), performance (latency, speed), nat (UDP/NAT for games), "
           "history (background monitor for hours).",

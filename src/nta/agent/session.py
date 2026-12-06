@@ -10,7 +10,7 @@
   เหลือบรรทัดเดียว (tool: status — summary) ส่วนผลเต็มเก็บใน self.full_results ให้ fact_check
 - report_plan = แบบฟอร์ม (structured output): pydantic ตรวจ → UI แสดง 📋 / 🔄; ผิด → ส่ง error ให้แก้
 - show_report = การ์ดสรุป: pydantic + lang_check ก่อนแสดง, ตัวเลขในรายงานเข้า fact_check ด้วย
-- ยังไม่มี (รอบถัดไป): lookup_concept
+- lookup_concept = เปิดหนังสือก่อนตอบ: คำถามความรู้ค้น docs/kb ก่อน (ตัวเลขเกณฑ์จาก kb ผ่าน fact_check)
 """
 
 import json
@@ -28,6 +28,7 @@ from nta.confirm import confirm, needs_confirm
 from nta.models import InvestigationPlan, Report
 from nta.settings import Settings
 from nta.tools import TOOL_REGISTRY
+from nta.tools.knowledge.lookup import QUESTION_MAX
 
 MAX_CALLS_PER_TURN = 15  # กฎความปลอดภัยข้อ 5
 REPEAT_LIMIT = 3  # tool เดิม + argument เดิม ครั้งที่ 3 → ไม่รันซ้ำ
@@ -51,7 +52,8 @@ The user is a networking beginner.
 Talk in Thai; keep technical terms in English and explain them simply.
 
 What you can do in each reply:
-- Answer questions directly.
+- Answer questions directly. For concept questions (what is X, why does Y happen), call \
+lookup_concept first and base the answer on it; add the user's own results if this chat has them.
 - Ask the user a short question when you need information (which game/server, which network, \
 when the problem happens). Asking ends your turn.
 - Investigate with tools. Start with the core tools; call enable_tools to unlock more groups: \
@@ -124,6 +126,13 @@ OLD_LABEL = (
     "said one was named wrong, explain which is which. Call again only if the user wants the "
     "older result."
 )
+# คำถามความรู้ → ค้น kb ให้ก่อนถามโมเดล (ลองจริง 3/3: "ปิงคืออะไร" โมเดลไม่ค้นแล้วแต่งเกณฑ์เอง)
+# ไม่รวม "ทำไม": "ทำไมเน็ตช้า" คือขอให้ตรวจ ไม่ใช่ถามความรู้
+CONCEPT_WORDS = re.compile(
+    r"คืออะไร|หมายถึง|หมายความว่า|ต่างกัน|ต่างจาก|อธิบาย|\bwhat\s+is\b|\bwhat's\b|\bexplain\b",
+    re.IGNORECASE,
+)
+AUTO_LOOKUP_ID = "auto_lookup"
 SWITCH_FIRST = (
     "Skipped: '{done}' was already measured in this message, so the user is still on that "
     "network. Ask the user to switch to '{label}' and end your turn; measure it after they reply."
@@ -238,7 +247,7 @@ class ChatSession:
         self.planned_this_turn = self.reported_this_turn = False
         self.suite_label = None
         seen: Counter = Counter()
-        calls = 0
+        calls = self._auto_lookup(user_text)  # นับรวมในเพดาน 15 call ด้วย
         try:
             while True:
                 msg = self._complete(schemas_for(self.groups))
@@ -388,6 +397,31 @@ class ChatSession:
             if label not in self.measured:
                 self.measured.append(label)
         self._reply(tc.id, note + result.model_dump_json(exclude={"raw", "duration_ms"}))
+
+    def _auto_lookup(self, user_text: str) -> int:
+        """คำถามความรู้ที่ kb มีหน้าตรง → ใส่ผล lookup_concept ไว้ในประวัติเหมือนโมเดลเรียกเอง
+
+        prompt บอกให้ค้นก่อนแล้ว แต่โมเดลเล็กไม่ทำตาม → บังคับด้วยโค้ด · ไม่เจอหน้า = ไม่ใส่อะไร
+        คืนจำนวน tool call ที่ใช้ไป (0 หรือ 1)
+        """
+        if not CONCEPT_WORDS.search(user_text):
+            return 0
+        args = {"question": user_text[:QUESTION_MAX]}
+        try:
+            result = TOOL_REGISTRY["lookup_concept"](**args)
+        except Exception:  # noqa: BLE001 — ค้นไม่ได้ก็แค่ให้โมเดลตอบเองตามปกติ
+            return 0
+        if result.status != "pass":
+            return 0
+        if self.on_tool:
+            self.on_tool("lookup_concept", args)
+        self.messages.append({"role": "assistant", "content": "", "tool_calls": [{
+            "id": AUTO_LOOKUP_ID, "type": "function",
+            "function": {"name": "lookup_concept",
+                         "arguments": json.dumps(args, ensure_ascii=False)}}]})
+        self._record_tool("lookup_concept", args, result.status, result.summary, result.data)
+        self._reply(AUTO_LOOKUP_ID, result.model_dump_json(exclude={"raw", "duration_ms"}))
+        return 1
 
     def _typed(self) -> str:
         """ทุกข้อความที่ผู้ใช้พิมพ์เองในแชทนี้ (ตัวเล็ก) — ไม่รวมข้อความสะกิดภายใน"""

@@ -16,6 +16,7 @@ from nta.tools.history.background import start_monitor
 from nta.tools.history.monitor_results import get_monitor_results
 from nta.tools.history.snapshots import compare_snapshots, list_snapshots
 from nta.tools.history.suite import run_test_suite
+from nta.tools.knowledge.lookup import lookup_concept
 from nta.tools.nat.public_ip import public_ip_info
 from nta.tools.nat.stun import stun_nat_check
 from nta.tools.performance.bandwidth import bandwidth_test
@@ -53,4 +54,6 @@ TOOL_REGISTRY: dict[str, Callable[..., ToolResult]] = {
     "compare_snapshots": compare_snapshots,
     "start_monitor": start_monitor,  # ⚠️ ทำงานเบื้องหลังหลายชั่วโมง
     "get_monitor_results": get_monitor_results,
+    # knowledge
+    "lookup_concept": lookup_concept,  # อ่าน docs/kb อย่างเดียว
 }

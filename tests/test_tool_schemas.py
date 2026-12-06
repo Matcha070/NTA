@@ -121,3 +121,12 @@ def test_history_group_and_bandwidth_switch():
     assert "confirm" in props["include_bandwidth"]["description"].lower()
     for name in (*GROUPS["history"], *SAVED):  # ห้ามโมเดลส่ง store / on_step เข้ามาเอง
         assert {"store", "on_step"}.isdisjoint(SCHEMAS[name]["function"]["parameters"]["properties"])
+
+
+def test_lookup_concept_is_in_core_with_a_short_question():
+    from nta.tools.knowledge.lookup import QUESTION_MAX
+
+    assert "lookup_concept" in GROUPS["core"]  # คำถามความรู้มาได้ตั้งแต่ข้อความแรก
+    props = SCHEMAS["lookup_concept"]["function"]["parameters"]["properties"]
+    assert set(props) == {"question"}  # โมเดลเลือกโฟลเดอร์ kb เองไม่ได้
+    assert props["question"]["maxLength"] == QUESTION_MAX
