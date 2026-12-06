@@ -1,6 +1,6 @@
 # สถานะโปรเจค NTA — ทำถึงไหนแล้ว
 
-> **อัปเดตล่าสุด:** 2026-12-07 · commit ล่าสุด `69f6bf8` · เทส 982 ผ่าน · ruff ผ่าน
+> **อัปเดตล่าสุด:** 2026-12-07 · หลัง eval รอบแรก (`data/eval/eval-20261207-044450.json`) · เทส 1027 ผ่าน · ruff ผ่าน
 > ไฟล์นี้ = ภาพรวมสั้นๆ ไว้กลับมาทำต่อ · แผนเต็มอยู่ที่ [plan.md](../plan.md) · ที่เรียนไปอยู่ที่ [learning-log.md](learning-log.md)
 > ควรอัปเดตไฟล์นี้ทุกครั้งที่จบ Phase หรือหยุดพักนานๆ
 
@@ -18,7 +18,7 @@
 | 3 | AI chat (`nta chat`) | ✅ เสร็จ | ลองคุยตอนถอดสาย/ปิด Wi-Fi จริง (Matcha) |
 | 4 | Snapshot / Compare / Monitor | 🟡 โค้ดเสร็จ | **เงื่อนไขเสร็จยังไม่ผ่าน:** เทียบหอ vs hotspot บนเน็ตจริง · monitor ข้ามคืนแล้วถาม "ช่วงไหนแย่สุด" · คำสั่งหยุด monitor · เช็คว่า SSID เปลี่ยนจริงก่อนวัดชุดที่ 2 |
 | 5 | Knowledge base 28 หน้า + `--explain` + `--debug` | ✅ ปิดแล้ว | Matcha ตรวจหน้า kb บางหน้า |
-| 6 | Network Lab + Eval | 🔵 **กำลังทำ** | ดูหัวข้อถัดไป |
+| 6 | Network Lab + Eval | 🔵 **กำลังทำ** | AI ถูก 7/12 (เป้า ≥ 10) — ดูหัวข้อถัดไป |
 | 7 | Web Chat UI | ⬜ ยังไม่เริ่ม | — |
 | 8 | Polish (README, CI, resume) | ⬜ ยังไม่เริ่ม | — |
 
@@ -39,11 +39,16 @@
   - ISP ช้า +150 ms → เคยบอกปกติ (ตอนนี้ช่วง B มีเกณฑ์ของตัวเอง `isp_warn_ms` = 80)
 - NTA อ่าน env `NTA_SPEED_URL` (https เท่านั้น ไม่ตั้ง = speed.cloudflare.com) — lab ใช้ speed server ของตัวเอง
 
+- **Conversation eval** (`lab/run_eval.py` บนเครื่องเรา → `lab/eval_driver.py` ใน client): ผู้ใช้ปลอมคุยกับ ChatSession จริง + Ollama · ให้คะแนนจากข้อสรุป · เก็บบทสนทนาเต็มใน `data/eval/` (บันทึกทุกข้อทันที + เช็ค lab ก่อนเริ่ม)
+- **compare_two:** gateway ตัวที่ 2 `hotspot` (192.168.50.2, NAT ของตัวเอง, netem delay/jitter/loss ถาวร) · สลับ = เปลี่ยน default gateway ของ client (`lab/scenarios.py switch hotspot|home`, reset = กลับหอ)
+- **ผลรอบแรก qwen3:8b (อ่านเองทุกข้อ, ตารางเต็มใน README): AI ถูก 7/12 + compare_two ✅ · show_report 0/13**
+  - ✅ dns_down, no_gateway, lan_jitter, isp_slow, far_server, slow_dns, low_bandwidth
+  - ❌ wrong_dns, port_blocked, web_500 (ping + DNS แล้วเดา ไม่เรียก tcp_port_check / http_check) · udp_blocked (ไม่วัด NAT แต่ตอบ "Moderate") · bufferbloat (ไม่เรียก bufferbloat_test)
+  - ข้อละ 52–121 วิ · regex อัตโนมัติให้ 9/13 (ผ่านผิด 2: คำว่า firewall/UDP อยู่ในคำแนะนำหรือคำถาม · ตกผิด 1: compare_two แก้แล้ว) → ตัวเลข regex ใช้ดูคร่าวๆ ต้องอ่านเองเสมอ
+
 ## Phase 6 — ยังเหลือ
-1. **`lab/run_eval.py`** ← ถัดไป: ให้ AI (qwen3:4b / qwen3:8b) ตอบทีละ scenario ตามสคริปต์บทสนทนา แล้วนับ: ระบุต้นเหตุถูกไหม · จำนวน tool calls · เวลา · guardrail ช่วยกี่ครั้ง · ตัวเลขใน report ตรงผล tool ไหม
-   - สิ่งที่เห็นแล้วจากการลอง 1 ครั้ง: ถาม "เข้า web.lab.test ไม่ได้" → AI เรียกแค่ ping + DNS แล้วบอกให้ผู้ใช้รัน tcp_port_check เอง (ควรเรียกเอง)
-2. **`compare_two`**: network 2 วง (ดี/แย่) ให้ client สลับได้ เพื่อทดสอบบทสนทนาเทียบเครือข่าย
-3. **เงื่อนไขเสร็จ Phase 6:** agent ถูก ≥ 10/12 scenario และทำ compare_two จบ → บันทึกผลใน README
+1. **เงื่อนไขเสร็จยังไม่ผ่าน (7/12, เป้า ≥ 10/12)** — รอ Matcha เลือก: ปรับ agent ให้เรียก tool ตามอาการ (เว็บเข้าไม่ได้ → tcp_port_check + http_check, เกม/voice → stun_nat_check, ปิงพุ่งตอนโหลด → bufferbloat_test) + ดันให้ทำ show_report แล้วรัน eval ใหม่ · หรือปิด Phase พร้อมบันทึกช่องว่างนี้
+2. (ถ้าอยาก) เทียบ qwen3:4b — ต้องดาวน์โหลดโมเดลก่อน (ถาม Matcha)
 
 ## งานที่ Matcha ต้องทำเอง (ตั้งค่าเครื่อง / ลองบนเน็ตจริง)
 - ตั้ง `OLLAMA_CONTEXT_LENGTH=8192` แล้วเปิด Ollama ใหม่ — ตอนลองใน lab NTA เตือนว่า Ollama ให้ context จริงแค่ 4096 (หรือตั้ง `NTA_CONTEXT_LENGTH=4096` ให้ตรง)
@@ -58,9 +63,11 @@
 - `nta check --summary` แสดงข้อสรุปแทนตาราง (ตั้งใจออกแบบ ไม่ใช่บั๊ก — จดไว้กันสงสัยซ้ำ)
 - ช่วง C วัดด้วย ping → server ที่ไม่ตอบ ping (เช่น gameserver) วัดช่วง C ไม่ได้ ต้องใช้ tcp_latency (ดูว่า AI รู้จักสลับไหมใน run_eval)
 - จาก Phase 3: โมเดลบางครั้งข้าม report_plan · กรอบการ์ด Rich เบี้ยวกับภาษาไทย
+- จาก eval: AI ไม่เคยเรียก show_report และเว้น likely_cause ว่าง · ถามซ้ำว่า "ต่อเครือข่ายไหน" ทั้งที่บอกแล้ว · เรียก 1.1.1.1 ว่า "DNS ของ Google" (จริงคือ Cloudflare) · บอกว่า DNS อยู่ที่ .1 (จริง .53) — fact-check จับไม่ได้เพราะเลขมีจริงแต่ใส่ผิดที่ · แนะนำเปลี่ยน DNS แม้ต้นเหตุคือ latency
+- run_eval ให้คะแนนจากคำตอบทั้งก้อน (รวมคำแนะนำ) → regex หลงคำ · ถ้า AI ทำ show_report สม่ำเสมอ ควรให้คะแนนจาก likely_cause อย่างเดียว
 
 ## Git
-- branch `main` · remote `origin` (GitHub) · **ยังไม่ push 7 commit** (ตั้งแต่ Phase 5 ปิด ถึง speed server) — push เฉพาะตอน Matcha สั่ง
+- branch `main` · remote `origin` (GitHub) · **มี commit ที่ยังไม่ push** (ตั้งแต่ Phase 5 ปิด) — push เฉพาะตอน Matcha สั่ง
 - ก่อน commit ทุกครั้ง: เทส + ruff + leak check (หา IP/ชื่อเครือข่ายจริงใน diff)
 
 ## กลับมาทำต่อ — คำสั่งที่ใช้บ่อย

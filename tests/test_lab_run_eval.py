@@ -38,6 +38,9 @@ def test_compare_two_script_switches_to_the_hotspot_gateway():
     ("เน็ตหอดีกว่า hotspot ชัดเจน", ["dorm", "hotspot"], "✅"),
     ("Hotspot ปิงสูงกว่าและกระตุก", ["หอ", "hotspot"], "✅"),
     ("hotspot ดีกว่าหอ", ["dorm", "hotspot"], "❌"),
+    # ลองจริง: "hotspot มือถือมีปัญหาหลัก 3 อย่าง" = hotspot แย่กว่า → ถูก · "ไม่มีปัญหา" ต้องไม่นับ
+    ("hotspot มือถือมีปัญหาหลัก 3 อย่าง", ["dorm", "hotspot"], "✅"),
+    ("hotspot ไม่มีปัญหาเลย", ["dorm", "hotspot"], "❌"),
     ("เน็ตหอดีกว่า", ["dorm"], "❌"),  # วัดเครือข่ายเดียว = เดา
 ])
 def test_score_compare_two_needs_the_right_winner_and_both_networks(cause, labels, mark):

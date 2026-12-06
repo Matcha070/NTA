@@ -888,3 +888,13 @@ bufferbloat = ถนนโล่ง แต่พอมีรถบรรทุ�
 - **bufferbloat vs ความเร็วต่ำ = ความยาวคิว:** netem `rate 5mbit limit 1000` (คิวยาว ~2.4 วิ) → เกรด F +440 ms · tbf `rate 2mbit latency 20ms` (คิวสั้น) → ช้า 1.6 Mbps แต่เกรด B · คิวสั้นแลกด้วย packet หาย (14% ตอนโหลด) เพราะ tbf ทิ้งแทนเก็บ
 - จำกัดแค่ขา download แต่ตอน **อัป** ปิงก็พุ่ง (+794 ms): upload ต้องมี ACK (ใบตอบรับ) วิ่งกลับมา และ ACK ไปติดคิวยาวเดียวกัน
 - ผลรวม 12/12 scenario ตอบถูก (10 ตัวผ่าน rule engine `--summary` + 2 ตัวดูจาก verdict ของ tool) · เหลือ compare_two และ run_eval (ให้ AI ตอบตาม scenario)
+### Phase 6: conversation eval + compare_two (2026-12-07)
+- **concept:** eval = ข้อสอบมีเฉลยสำหรับ "AI ทั้งระบบ" (ไม่ใช่แค่ rule engine) · lab ทำให้พังแบบรู้ต้นเหตุ → ผู้ใช้ปลอมพิมพ์อาการ → ChatSession จริง + Ollama ตอบ → ให้คะแนนจากข้อสรุป · เก็บบทสนทนาเต็มไว้อ่านเอง
+- แยก 2 ส่วนเพราะ tool ต้องวัดจาก "ในวง lab": `eval_driver.py` รันใน client (คุยกับ AI) · `run_eval.py` รันบนเครื่องเรา (พัง/คืน scenario ผ่าน docker exec) · ส่งบทเป็น JSON ทาง stdin, ชื่อโมเดลผ่าน env (เช็ครูปแบบก่อน กันแทรกคำสั่ง)
+- **ผู้ใช้ปลอม:** AI ถามกลับ → "ตรวจให้เลย" · วัดแล้วไม่สรุป → "สรุปให้หน่อย" (Matcha เลือก) · นับไว้ว่าช่วยกี่ครั้ง เพราะผู้ใช้จริงอาจไม่รู้ว่าต้องขอ
+- **นับ guardrail โดยไม่แก้ session.py:** ข้อความ role user ที่ผู้ใช้ไม่ได้พิมพ์ = session สะกิด AI · ผล tool ที่ขึ้นต้น ERROR / Skipped / Already ran / Note: = session กันไว้
+- **compare_two = hotspot ปลอม:** gateway ตัวที่ 2 ในวง lan เดียวกัน (.2) มี NAT ของตัวเอง + netem ถาวร (delay/jitter/loss) · "สลับ Wi-Fi" = เปลี่ยน default gateway ของ client · ไม่ทำเป็นวงแยก เพราะ client ต้องยังถึง ollama-proxy (.5) · NAT จำเป็น ไม่งั้น packet ขากลับวิ่งผ่าน router บ้าน (เส้นทางไม่สมมาตร)
+- **ระบบทดสอบต้องทนเหมือนกัน:** รอบแรกล้มเพราะ Docker Desktop ดับ ผลหายหมด → บันทึกทุกข้อทันที + เช็ค lab ก่อนเริ่ม
+- **ผล qwen3:8b: 7/12 + compare_two ✅ · show_report 0/13** (rule engine 12/12) · ข้อผิดส่วนใหญ่ = AI วัด ping + DNS แล้วเดา ไม่เรียก tool ที่ตรงอาการ (tcp_port_check, http_check, stun_nat_check, bufferbloat_test) · udp_blocked ตอบ "NAT Moderate" โดยไม่ได้วัด = แต่งผล
+- **บทเรียนเรื่องให้คะแนน:** regex ให้ 9/13 แต่อ่านเองได้ 7/12 — regex เจอคำว่า "ไฟร์วอลล์" ในคำแนะนำ / "UDP" ที่ทวนจากคำถาม แล้วให้ผ่าน · และพลาด "hotspot มีปัญหา" (แก้แล้ว พร้อมกัน "ไม่มีปัญหา") → คะแนนอัตโนมัติใช้ดูแนวโน้ม ตัดสินจริงต้องอ่านเอง
+- คำถามของ Matcha ช่วงนี้: เลือกให้ผู้ใช้ปลอม "ขอให้สรุป" เมื่อ AI วัดแล้วแต่ไม่ทำรายงาน
