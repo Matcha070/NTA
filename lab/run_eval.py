@@ -92,7 +92,8 @@ def score(name: str, result: dict) -> str:
     if result.get("error"):
         return "💥"
     exam = EXAMS[name]
-    hit = re.search(exam.expect, (result.get("cause") or "").lower())
+    # DOTALL: โมเดลตอบเป็นรายการ markdown → คำตัดสินอยู่คนละบรรทัดกับหัวข้อ
+    hit = re.search(exam.expect, (result.get("cause") or "").lower(), re.DOTALL)
     hit = hit and len(result.get("labels") or []) >= exam.labels  # ไม่ได้วัดครบ = เดา
     if not result.get("reported"):
         return "⚠️✅" if hit else "⚠️❌"

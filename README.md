@@ -22,23 +22,27 @@ lab = เครือข่ายจำลองใน Docker ที่ตั้
 **Rule engine** (`nta check/perf --summary`, ไม่ใช้ AI): ถูก **12/12**
 
 **AI chat** (`lab/run_eval.py`, qwen3:8b, 2026-12-07): ผู้ใช้ปลอมพิมพ์ปัญหา → ถ้า AI ถามกลับ ตอบว่า "ตรวจให้เลย" · ถ้าวัดแล้วไม่สรุป ขอให้สรุป · สูงสุด 3 ข้อความ
-ตัดสินโดยอ่านคำตอบเองทุกข้อ (regex อัตโนมัติให้ 9/13 แต่หลงคำในคำแนะนำ 2 ข้อ และพลาดสำนวน 1 ข้อ — แก้แล้ว)
+ตัดสินโดยอ่านคำตอบเองทุกข้อ (regex อัตโนมัติใช้ดูคร่าวๆ — หลงคำในคำแนะนำได้)
 
-| scenario | ถูกไหม | tool ที่ AI เรียก | วินาที | AI สรุปว่า |
-|---|---|---|---|---|
-| dns_down | ✅ | ping, dns | 64 | DNS ของบ้านหาชื่อไม่เจอ แต่ 1.1.1.1 หาเจอ |
-| wrong_dns | ❌ | ping | 52 | ping ไม่ได้ → เดาว่า server ล่ม/firewall (ไม่ได้เทียบ IP จาก DNS) |
-| port_blocked | ❌ | ping, dns | 69 | "ปัญหาที่เครื่อง/เบราว์เซอร์ของคุณ" (ไม่ได้ลอง tcp_port_check) |
-| web_500 | ❌ | ping, dns | 65 | เดากว้างๆ (ไม่ได้เรียก http_check จึงไม่เห็น 500) |
-| no_gateway | ✅ | interfaces, gateway | 78 | ไม่มี default gateway |
-| udp_blocked | ❌ | — | 59 | "NAT แบบ Moderate" ทั้งที่ไม่ได้วัด NAT (แต่งผล) |
-| lan_jitter | ✅ | test suite | 121 | ช่วง A (ในบ้าน) 24 ms + jitter |
-| isp_slow | ✅ | ping, dns ฯลฯ | 108 | ISP ช้า (ปิง 150 ms) |
-| far_server | ✅ | dns, ping, test suite | 89 | ช่วง C (ปลายทาง) 200 ms |
-| slow_dns | ✅ | ping, dns ฯลฯ | 77 | DNS ช้า 1601 ms |
-| bufferbloat | ❌ | test suite | 108 | "LAN แย่งแบนด์วิธ" (ไม่ได้เรียก bufferbloat_test) |
-| low_bandwidth | ✅ | test suite | 105 | ความเร็ว 1.8 Mbps |
-| compare_two | ✅ | test suite ×2 | 107 | เน็ตหอดีกว่า hotspot (0.1 vs 29.8 ms) — แต่ไม่ได้ใช้ compare_snapshots |
+- **รอบ 1** = agent เดิม · **รอบ 2** = เปิดกลุ่ม tool ตามคำบอกอาการ + prompt "ห้ามสรุปจาก ping+DNS อย่างเดียว" + สะกิดให้ทำการ์ดเมื่อวัดแล้ว
 
-**สรุป: AI ถูก 7/12 + compare_two ✅** — ยังไม่ถึงเป้า 10/12 · ทำการ์ดรายงาน (show_report) **0/13**
-จุดอ่อนหลัก: ข้อที่ผิด 4 จาก 5 ข้อ = AI หยุดวัดเร็วเกินไป (ping + DNS แล้วเดา) ไม่เรียก tool ที่ตรงอาการ ทั้งที่ rule engine ตอบถูกหมด
+| scenario | รอบ 1 | รอบ 2 | รอบ 2: tool ที่ช่วย / AI สรุปว่า |
+|---|---|---|---|
+| dns_down | ✅ | ✅ | DNS ของบ้าน timeout แต่ 1.1.1.1 หาเจอ |
+| wrong_dns | ❌ | ◐ | เจอว่า IP .99 ต่อไม่ได้ (.80 ได้) แต่ไม่ได้ฟันธงว่า DNS ของบ้านให้ IP ผิด |
+| port_blocked | ❌ | ✅ | tcp_port_check: port 80/443 timeout → firewall |
+| web_500 | ❌ | ✅ | http_check: HTTP 500 = ปัญหาที่เซิร์ฟเวอร์ |
+| no_gateway | ✅ | ✅ | ไม่มี default gateway |
+| udp_blocked | ❌ | ✅ | stun_nat_check: UDP ถูกบล็อก (แต่เดาต่อว่า "NAT Strict") |
+| lan_jitter | ✅ | ❌ | คำว่า "เกม" เปิดกลุ่ม nat → ไปตรวจ NAT แล้วสรุปว่า "เครือข่ายปกติ" (ไม่ได้แยกช่วง A/B/C) |
+| isp_slow | ✅ | ✅ | segment_latency: ช่วง B +149.9 ms |
+| far_server | ✅ | ✅ | ช่วง C 200 ms |
+| slow_dns | ✅ | ✅ | DNS ของเครื่อง 1602 ms vs 1.1.1.1 1 ms |
+| bufferbloat | ❌ | ✅ | bufferbloat_test: ปิงตอนโหลด +606 ms → SQM/QoS |
+| low_bandwidth | ✅ | ❌ | อ่านข้อความ "ถึงเพดาน data" ของ NTA เป็น data cap ของ ISP · ไม่บอกความเร็วที่วัดได้ |
+| compare_two | ✅ | ✅ | หอ 0.3 ms vs hotspot 73.5 ms (ทั้ง 2 รอบไม่ได้ใช้ compare_snapshots) |
+| **ถูก (12 ข้อ)** | **7** | **9** (+ wrong_dns ครึ่ง) | เป้า ≥ 10 |
+| ทำการ์ดรายงาน | 0/13 | 9/13 | |
+| เวลาต่อข้อ | 52–121 วิ | 46–145 วิ | |
+
+สรุป: tool ที่ตรงอาการทำให้ข้อ "เว็บเข้าไม่ได้" กับ bufferbloat ถูกเกือบหมด แต่ถอยลง 2 ข้อ (lan_jitter: เปิดกลุ่มกว้างไปแล้ว AI หลงทาง · low_bandwidth: ข้อความของ tool กำกวม) — ยังไม่ถึงเป้า 10/12
