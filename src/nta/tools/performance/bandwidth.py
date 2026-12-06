@@ -1,5 +1,7 @@
 """bandwidth_test ⚠️ — วัดความเร็ว download/upload กับ speed.cloudflare.com
 
+(env NTA_SPEED_URL ของระบบ — ไม่ใช่ .env — เปลี่ยน server ได้ · lab ตั้งเป็น https://speed.lab.test)
+
 แนวคิด:
 - โหลด/ส่งข้อมูลขยะให้เร็วที่สุด แล้วนับ byte ÷ เวลา → Mbps (= byte × 8 / วินาที / 1,000,000)
 - เปิด 4 การเชื่อมต่อพร้อมกัน: TCP เส้นเดียวต้องรอ ACK เป็นช่วงๆ เติมท่อกว้างๆ ไม่เต็ม
@@ -8,8 +10,10 @@
   เก็บแค่รหัสศูนย์ข้อมูลท้าย cf-ray (เช่น BKK) ไว้บอกว่าวัดกับ server ที่ไหน
 """
 
+import os
 import threading
 import time
+from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 
 import httpx
@@ -18,7 +22,19 @@ from nta.config import THRESHOLDS as T
 from nta.models import ToolResult
 
 TOOL = "bandwidth_test"
-BASE_URL = "https://speed.cloudflare.com"
+DEFAULT_URL = "https://speed.cloudflare.com"
+
+
+def speed_base_url(env: Mapping[str, str]) -> str:
+    """NTA_SPEED_URL = speed server อื่นที่มี /__down + /__up แบบเดียวกัน (lab ใช้ของตัวเอง)
+
+    ต้องเป็น https:// ที่มีชื่อเครื่อง ไม่งั้นใช้ค่าเริ่มต้น
+    """
+    url = (env.get("NTA_SPEED_URL") or "").rstrip("/")
+    return url if url.startswith("https://") and len(url) > len("https://") else DEFAULT_URL
+
+
+BASE_URL = speed_base_url(os.environ)
 STREAMS = 4
 PHASE_S = 10  # ต่อทิศ
 DOWN_CHUNK = 25_000_000  # byte ต่อ 1 คำขอ download

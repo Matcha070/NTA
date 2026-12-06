@@ -139,3 +139,17 @@ def test_public_ip_header_is_never_kept(small, monkeypatch):
     r = bandwidth_test()
     assert r.status in ("pass", "warn")
     assert FAKE_PUBLIC_IP not in r.model_dump_json()
+
+
+# ---------- ที่อยู่ speed server (lab ตั้ง NTA_SPEED_URL ไปที่ server ของตัวเอง) ----------
+def test_speed_url_defaults_to_cloudflare():
+    assert bw.speed_base_url({}) == "https://speed.cloudflare.com"
+
+
+def test_speed_url_from_env_without_trailing_slash():
+    assert bw.speed_base_url({"NTA_SPEED_URL": "https://speed.lab.test/"}) == "https://speed.lab.test"
+
+
+@pytest.mark.parametrize("bad", ["http://speed.lab.test", "speed.lab.test", "https://", ""])
+def test_speed_url_must_be_https_or_default_is_used(bad):
+    assert bw.speed_base_url({"NTA_SPEED_URL": bad}) == "https://speed.cloudflare.com"

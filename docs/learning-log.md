@@ -880,3 +880,11 @@ bufferbloat = ถนนโล่ง แต่พอมีรถบรรทุ�
 - **ช่วง A + อ่าน Wi-Fi ไม่ได้:** มี 3 กรณีแล้ว: Wi-Fi อ่อน / Wi-Fi แรง (ช่องแออัด) / ไม่รู้ (สาย LAN หรืออ่านไม่ได้ → แนะนำกลางๆ ไม่เดาสัญญาณ) · fixture เทสเก่า 2 จุดไม่มี `connected=True` ทั้งที่ผลจริงมีเสมอ → แก้ fixture ให้เหมือนของจริง
 - kb segments.md ใส่เกณฑ์ 80 ms + เทสใหม่: ตัวเลขใน kb ต้องตรง config (เปลี่ยน 80→90 ใน config แล้วเทสแดง ✓)
 - mutation 5 ตัว (overlap, ปิดเช็ค DNS, `>=`, unknown→strong, config 90) โดนจับหมด · ลองใน lab จริง: wrong_dns ✅ isp_slow ✅ lan_jitter ✅
+### Phase 6: speed server ของ lab + bufferbloat / low_bandwidth (2026-12-07)
+- **ต้องรู้ก่อนว่า tool คาดหวังอะไร:** bandwidth_test ใช้ `/__down` `/__up` + header `cf-ray` (อ่านรหัสศูนย์ข้อมูล) · bufferbloat_test วัด latency ด้วยการจับมือ TCP กับ **1.1.1.1:443** ทุก 0.2 วิ → inet ของ lab ต้องรับ port 443 ด้วย
+- **ไม่ทำใบรับรองปลอมของโดเมนจริง:** แทนที่จะออกใบ speed.cloudflare.com จาก CA ของ lab → ให้ NTA อ่าน env `NTA_SPEED_URL` (ต้อง https:// ไม่งั้นใช้ค่าเดิม) แล้ว lab ใช้ `speed.lab.test` · `.env` ใช้ได้แค่กับค่า LLM (load_settings) env นี้ต้องเป็นของระบบ → ไม่ใส่ใน .env.example กันเข้าใจผิด
+- make-certs.sh ออกใบทีละชื่อ มีแล้วข้าม → เพิ่มใบใหม่โดย CA เดิมไม่เปลี่ยน (ไม่ต้อง down -v)
+- ⚠️ tool ใน lab ใช้ `--yes` ได้เพราะ data วิ่งแค่ระหว่าง container บนเครื่องเรา ไม่ออกเน็ตจริง (client ไม่มีทางออก + ชี้ไป speed.lab.test)
+- **bufferbloat vs ความเร็วต่ำ = ความยาวคิว:** netem `rate 5mbit limit 1000` (คิวยาว ~2.4 วิ) → เกรด F +440 ms · tbf `rate 2mbit latency 20ms` (คิวสั้น) → ช้า 1.6 Mbps แต่เกรด B · คิวสั้นแลกด้วย packet หาย (14% ตอนโหลด) เพราะ tbf ทิ้งแทนเก็บ
+- จำกัดแค่ขา download แต่ตอน **อัป** ปิงก็พุ่ง (+794 ms): upload ต้องมี ACK (ใบตอบรับ) วิ่งกลับมา และ ACK ไปติดคิวยาวเดียวกัน
+- ผลรวม 12/12 scenario ตอบถูก (10 ตัวผ่าน rule engine `--summary` + 2 ตัวดูจาก verdict ของ tool) · เหลือ compare_two และ run_eval (ให้ AI ตอบตาม scenario)

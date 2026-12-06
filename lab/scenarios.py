@@ -39,9 +39,13 @@ def docker(box: str, *argv: str) -> Step:
     return ("docker", box, argv)
 
 
+def shape(box: str, ip: str, qdisc: str) -> Step:
+    """ใส่ qdisc (netem / tbf) ที่ขาออกของ interface ที่ถือเลข ip (หาชื่อตอนรัน เพราะ eth0/eth1 สลับได้)"""
+    return ("shape", box, ip, qdisc)
+
+
 def netem(box: str, ip: str, spec: str) -> Step:
-    """ใส่ netem ที่ขาออกของ interface ที่ถือเลข ip (หาชื่อตอนรัน เพราะ eth0/eth1 สลับได้)"""
-    return ("netem", box, ip, spec)
+    return shape(box, ip, f"netem {spec}")
 
 
 def unshape(box: str, ip: str) -> Step:
@@ -56,12 +60,15 @@ def write(box: str, path: str, content: str) -> Step:
 @dataclass(frozen=True)
 class Scenario:
     cause: str  # เฉลย: ต้นเหตุที่ NTA ควรบอก
-    check: str  # คำสั่ง NTA ที่ควรใช้ดู: "check" หรือ "perf"
+    check: str  # คำสั่ง NTA ที่ใช้ดู: "check" / "perf" / ชื่อ tool ⚠️ (bufferbloat_test, bandwidth_test)
     steps: tuple[Step, ...]
     target: str | None = None  # perf: ปลายทางช่วง C (ไม่ใส่ = วัดแค่ A/B) · check: ไม่ใส่ = web.lab.test
 
     def command(self) -> list[str]:
         """คำสั่ง NTA ที่ใช้ดู scenario นี้ (รันใน client)"""
+        if self.check not in ("check", "perf"):
+            # tool ⚠️ ปกติต้องถามก่อน · ใน lab data วิ่งแค่ระหว่าง container ไม่ออกเน็ตจริง
+            return ["nta", "tool", self.check, "--yes"]
         target = self.target or ("web.lab.test" if self.check == "check" else None)
         return ["nta", self.check, *([target] if target else []), "--summary"]
 
@@ -104,6 +111,15 @@ SCENARIOS: dict[str, Scenario] = {
         target="web.lab.test",  # ใช้เว็บแทน gameserver เพราะช่วง C วัดด้วย ping (gameserver ไม่ตอบ ping)
     ),
     "slow_dns": Scenario("DNS ของบ้านช้า", "perf", (netem("dns", DNS_IP, "delay 800ms"),)),
+    # ฝั่ง download (router → client) · ต่างกันที่ "ความยาวคิว"
+    "bufferbloat": Scenario(  # ท่อแคบ + คิวยาว 1000 packet (~2.4 วิที่ 5 Mbps) → ปิงพุ่งตอนโหลด
+        "bufferbloat — ปิงพุ่งตอนมีคนโหลด (คิวที่ router ยาวเกิน)", "bufferbloat_test",
+        (netem("router", LAN_GW, "rate 5mbit limit 1000"),),
+    ),
+    "low_bandwidth": Scenario(  # ท่อแคบ + คิวสั้น (รอได้ไม่เกิน 20 ms) → ช้าแต่ปิงไม่พุ่ง
+        "ความเร็วต่ำ (2 Mbps) แต่ปิงตอนโหลดยังปกติ", "bandwidth_test",
+        (shape("router", LAN_GW, "tbf rate 2mbit burst 32kbit latency 20ms"),),
+    ),
 }
 
 # คืนทุกอย่าง ไม่ว่าจะพังด้วย scenario ไหน (ผิดพลาดบางข้อได้ เช่นไม่มี netem ให้ลบ)
@@ -141,9 +157,9 @@ def commands_for(step: Step, dev_for: DevFor) -> list[tuple[list[str], str | Non
         return [(["docker", "exec", name, *step[2]], None)]
     if kind == "docker":
         return [(["docker", *step[2], name], None)]
-    if kind == "netem":
+    if kind == "shape":
         dev = dev_for(box, step[2])
-        return [(["docker", "exec", name, "tc", "qdisc", "replace", "dev", dev, "root", "netem",
+        return [(["docker", "exec", name, "tc", "qdisc", "replace", "dev", dev, "root",
                   *step[3].split()], None)]
     if kind == "unshape":
         dev = dev_for(box, step[2])

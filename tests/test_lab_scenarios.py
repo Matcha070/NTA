@@ -38,7 +38,7 @@ def test_dev_for_ip_does_not_match_prefix_of_longer_address():
 @pytest.mark.parametrize("name", sorted(sc.SCENARIOS))
 def test_every_scenario_has_answer_and_lab_only_commands(name):
     s = sc.SCENARIOS[name]
-    assert s.cause and s.check in ("check", "perf")
+    assert s.cause and s.check in ("check", "perf", "bufferbloat_test", "bandwidth_test")
     cmds = sc.commands(s.steps, fake_dev)
     assert cmds
     for argv, _stdin in cmds:
@@ -63,6 +63,19 @@ def test_netem_step_uses_interface_found_by_ip():
     ]
 
 
+def test_shape_step_can_use_other_qdiscs_like_tbf():
+    [(argv, _)] = sc.commands([sc.shape("router", "192.168.50.1", "tbf rate 2mbit")], fake_dev)
+    assert argv[3:] == ["tc", "qdisc", "replace", "dev", "dev-of-192.168.50.1", "root",
+                        "tbf", "rate", "2mbit"]
+
+
+def test_bandwidth_scenarios_shape_the_download_direction_toward_client():
+    """download = router → client → ต้องจำกัดที่ขาออกฝั่ง lan ของ router"""
+    for name in ("bufferbloat", "low_bandwidth"):
+        [step] = sc.SCENARIOS[name].steps
+        assert step[1:3] == ("router", sc.LAN_GW)
+
+
 def test_write_step_sends_content_on_stdin_without_shell():
     [(argv, stdin)] = sc.commands([sc.write("dns", "/etc/lab/hosts", "x y\n")], fake_dev)
     assert argv == ["docker", "exec", "-i", "nta-lab-dns-1", "tee", "/etc/lab/hosts"]
@@ -85,6 +98,9 @@ def test_nta_command_per_scenario():
     assert sc.SCENARIOS["dns_down"].command() == ["nta", "check", "web.lab.test", "--summary"]
     assert sc.SCENARIOS["isp_slow"].command() == ["nta", "perf", "--summary"]  # A/B พอ
     assert sc.SCENARIOS["far_server"].command() == ["nta", "perf", "web.lab.test", "--summary"]
+    # tool ⚠️: ใน lab data วิ่งแค่ระหว่าง container → ยืนยันล่วงหน้าได้
+    assert sc.SCENARIOS["bufferbloat"].command() == ["nta", "tool", "bufferbloat_test", "--yes"]
+    assert sc.SCENARIOS["low_bandwidth"].command() == ["nta", "tool", "bandwidth_test", "--yes"]
 
 
 def test_main_rejects_unknown_scenario(capsys):

@@ -575,7 +575,8 @@ Rules:
 | `udp_blocked` | iptables DROP UDP ขาออก (ยกเว้น DNS) | UDP ถูกบล็อก → เกมมีปัญหาแม้เว็บปกติ |
 | `compare_two` | สร้าง network 2 วง (ดี/แย่) ให้ client สลับได้ | ใช้ทดสอบบทสนทนาเทียบเครือข่าย |
 
-**สคริปต์:** `lab/scenarios.py list | apply <ชื่อ> | reset` (10 ตัวแรกพร้อม · far_server ใช้ web.lab.test แทน gameserver เพราะช่วง C วัดด้วย ping) · ยังขาด: bufferbloat, low_bandwidth (ต้องมี speed server ปลอมแทน speed.cloudflare.com), compare_two
+**สคริปต์:** `lab/scenarios.py list | apply <ชื่อ> | reset` (12 ตัวพร้อม · far_server ใช้ web.lab.test แทน gameserver เพราะช่วง C วัดด้วย ping) · speed server ของ lab = `https://speed.lab.test` (client ตั้ง env `NTA_SPEED_URL` · ไม่ทำใบรับรองปลอมของ speed.cloudflare.com) · ยังขาด: compare_two
+**bufferbloat / low_bandwidth (ดูด้วย tool โดยตรง):** bufferbloat → เกรด F (+440 ms), ↓ 3.9 Mbps ✅ · low_bandwidth → เกรด B (+30 ms), ↓ 1.6 Mbps ✅ — แยกออกจากกันได้ · จุดเล็ก: ข้อความ "ถึงเพดาน data" ไม่บอกว่าทิศไหน (เคสนี้คือ upload)
 **ผลรอบแรก — rule engine `--summary` (2026-12-07): 8/10 ถูก** · ❌ `wrong_dns`: dns_lookup เห็น IP ไม่ตรง 1.1.1.1 แต่ถือว่าเป็น CDN → engine โทษ TCP/firewall · ❌ `isp_slow`: ช่วง B +150 ms พอดีเกณฑ์ `slow_ms` (> 150) → ยังเขียว (1.1.1.1 เป็น anycast ปกติ 5–30 ms ควรมีเกณฑ์ช่วง B แยก?) · จุดเล็ก: lan_jitter บนเครื่องสาย LAN ได้คำแนะนำ "สัญญาณแรงแต่ยังแย่" ทั้งที่อ่าน Wi-Fi ไม่ได้
 **หลังแก้ (Matcha เลือก "Fix both"): 10/10** · wrong_dns: TCP พัง + IP จาก DNS เครื่องไม่ซ้ำกับ 1.1.1.1 เลย → โทษ DNS พร้อมคำสั่งยืนยัน · isp_slow: เกณฑ์ช่วง B แยก `isp_warn_ms` = 80 · ช่วง A ไม่รู้สัญญาณ → คำแนะนำกลางๆ (สาย/Wi-Fi/เครื่องอื่น)
 

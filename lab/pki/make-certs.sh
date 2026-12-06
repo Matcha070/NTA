@@ -1,27 +1,34 @@
 #!/bin/sh
-# สร้าง CA ของ lab + ใบรับรองของ web.lab.test ลง /pki (Docker volume) — ทำครั้งเดียว มีแล้วข้าม
-# CA นี้มีแค่ใน lab: client ของ lab เชื่อมันเพื่อให้ขั้น HTTPS ของ nta check ผ่าน · key ไม่เข้า git
+# สร้าง CA ของ lab + ใบรับรองของเว็บใน lab ลง /pki (Docker volume) — ใบไหนมีแล้วข้าม
+# CA นี้มีแค่ใน lab: client ของ lab เชื่อมันเพื่อให้ขั้น HTTPS ผ่าน · key ไม่เข้า git
+# ออกใบให้เฉพาะชื่อ *.lab.test ของเราเอง (ไม่ทำใบปลอมของโดเมนจริง)
 set -e
 cd /pki
-if [ -f web.crt ]; then
-    echo "pki: มีใบรับรองแล้ว ข้าม"
-    exit 0
+
+if [ ! -f ca.crt ]; then
+    openssl req -x509 -newkey rsa:2048 -nodes -days 3650 \
+        -subj "/CN=NTA Lab CA" -keyout ca.key -out ca.crt
+    chmod 644 ca.crt
+    echo "pki: สร้าง CA แล้ว"
 fi
 
-openssl req -x509 -newkey rsa:2048 -nodes -days 3650 \
-    -subj "/CN=NTA Lab CA" -keyout ca.key -out ca.crt
-
-openssl req -newkey rsa:2048 -nodes -subj "/CN=web.lab.test" -keyout web.key -out web.csr
-cat > web.ext <<'EOF'
-subjectAltName = DNS:web.lab.test
+# issue <ไฟล์> <ชื่อเว็บ> → <ไฟล์>.crt + <ไฟล์>.key
+issue() {
+    [ -f "$1.crt" ] && { echo "pki: มี $2 แล้ว ข้าม"; return 0; }
+    openssl req -newkey rsa:2048 -nodes -subj "/CN=$2" -keyout "$1.key" -out "$1.csr"
+    cat > "$1.ext" <<EOF
+subjectAltName = DNS:$2
 basicConstraints = CA:FALSE
 keyUsage = digitalSignature, keyEncipherment
 extendedKeyUsage = serverAuth
 subjectKeyIdentifier = hash
 authorityKeyIdentifier = keyid,issuer
 EOF
-openssl x509 -req -in web.csr -CA ca.crt -CAkey ca.key -CAcreateserial \
-    -days 365 -extfile web.ext -out web.crt
+    openssl x509 -req -in "$1.csr" -CA ca.crt -CAkey ca.key -CAcreateserial \
+        -days 365 -extfile "$1.ext" -out "$1.crt"
+    chmod 644 "$1.crt"
+    echo "pki: ออกใบรับรอง $2 แล้ว"
+}
 
-chmod 644 ca.crt web.crt
-echo "pki: สร้าง CA + ใบรับรอง web.lab.test แล้ว"
+issue web web.lab.test
+issue speed speed.lab.test  # speed server ของ lab (แทน speed.cloudflare.com)

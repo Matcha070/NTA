@@ -69,9 +69,12 @@ services:
         for port in 3478 19302; do
           turnserver --stun-only --no-cli --no-tls --no-dtls --listening-port $$port --log-file stdout &
         done
+        # รับจับมือ TCP ที่ 1.1.1.1:443 (bufferbloat_test วัด latency แบบนี้ทุก 0.2 วิ) แล้ววางสาย
+        socat TCP-LISTEN:443,fork,reuseaddr EXEC:true &
         exec dnsmasq -k --no-resolv --no-hosts --log-queries --log-facility=- \
           --address=/web.lab.test/198.51.100.80 \
           --address=/game.lab.test/198.51.100.70 \
+          --address=/speed.lab.test/198.51.100.80 \
           --address=/stun.l.google.com/198.51.100.10 \
           --address=/stun.cloudflare.com/198.51.100.10 \
           --address=/google.com/198.51.100.80 \
@@ -127,6 +130,7 @@ services:
         set -e
         ip route replace default via 198.51.100.1
         iptables -N LABFAULT && iptables -A INPUT -j LABFAULT  # port_blocked ใส่กฎที่นี่
+        mkdir -p /srv && head -c 25000000 /dev/zero > /srv/down.bin  # ไฟล์ให้ speed server
         exec nginx -g 'daemon off;'
 
   # เซิร์ฟเวอร์เกม: echo ทั้ง TCP/UDP port 7777 แต่ไม่ตอบ ping (แบบเซิร์ฟเวอร์เกมจริงหลายเจ้า)
@@ -157,6 +161,8 @@ services:
     depends_on:
       pki: {condition: service_completed_successfully}
       ollama-proxy: {condition: service_started}
+    environment:
+      NTA_SPEED_URL: https://speed.lab.test  # bandwidth/bufferbloat วัดกับ speed server ของ lab
     networks:
       lan: {ipv4_address: 192.168.50.10}
     volumes:
