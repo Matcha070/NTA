@@ -1,6 +1,6 @@
 # สถานะโปรเจค NTA — ทำถึงไหนแล้ว
 
-> **อัปเดตล่าสุด:** 2026-12-07 · หลัง eval รอบ 4 (`data/eval/eval-20261207-135354.json`) · เทส 1072 ผ่าน · ruff ผ่าน
+> **อัปเดตล่าสุด:** 2026-12-07 · จบ Phase 7 (demo หอ vs hotspot ในเบราว์เซอร์ผ่าน lab) · เทส 1148 ผ่าน · ruff ผ่าน
 > ไฟล์นี้ = ภาพรวมสั้นๆ ไว้กลับมาทำต่อ · แผนเต็มอยู่ที่ [plan.md](../plan.md) · ที่เรียนไปอยู่ที่ [learning-log.md](learning-log.md)
 > ควรอัปเดตไฟล์นี้ทุกครั้งที่จบ Phase หรือหยุดพักนานๆ
 
@@ -19,7 +19,7 @@
 | 4 | Snapshot / Compare / Monitor | 🟡 โค้ดเสร็จ | **เงื่อนไขเสร็จยังไม่ผ่าน:** เทียบหอ vs hotspot บนเน็ตจริง · monitor ข้ามคืนแล้วถาม "ช่วงไหนแย่สุด" · คำสั่งหยุด monitor · เช็คว่า SSID เปลี่ยนจริงก่อนวัดชุดที่ 2 |
 | 5 | Knowledge base 28 หน้า + `--explain` + `--debug` | ✅ ปิดแล้ว | Matcha ตรวจหน้า kb บางหน้า |
 | 6 | Network Lab + Eval | ✅ ปิดแล้ว (2026-12-07) | AI ถูก 7 → 9 → 8 → **10**/12 (เป้า ≥ 10) + compare_two ✅ |
-| 7 | Web Chat UI | ⬜ ยังไม่เริ่ม | — |
+| 7 | Web Chat UI (`nta web`) | ✅ ปิดแล้ว (2026-12-07) | ลองบนเน็ตจริงสลับ Wi-Fi เอง (Matcha) · error ดิบตอนโมเดลใส่ argument ไม่ครบ |
 | 8 | Polish (README, CI, resume) | ⬜ ยังไม่เริ่ม | — |
 
 ## Phase 6 — ทำไปแล้ว
@@ -69,6 +69,15 @@
    - ให้ AI เรียก tool ⚠️ จริงแทนถามเป็นข้อความ (bufferbloat / low_bandwidth)
 2. (ถ้าอยาก) เทียบ qwen3:4b — ต้องดาวน์โหลดโมเดลก่อน (ถาม Matcha)
 
+## Phase 7 — ทำไปแล้ว
+- `nta web` → http://127.0.0.1:8765 (ไม่มีตัวเลือก `--host` โดยตั้งใจ) · 1 แท็บ = 1 ห้องแชท = 1 ChatSession
+- `web/bridge.py`: ChatSession เดิม (ทำงานแบบรอ) รันใน thread · callback → event JSON ลงคิวของ turn นั้น · ปุ่ม ⚠️ รอคำตอบ 2 นาที ไม่ตอบ = ไม่รัน
+- `web/app.py` (FastAPI): ส่งข้อความ = POST แล้วตอบเป็นสตรีม SSE จนถึง "idle" · ด่าน: ผูก 127.0.0.1 → Host ต้องเป็น 127.0.0.1/localhost (DNS rebinding) → POST ต้องมาจาก Origin เดียวกัน (CSRF) · CSP ห้ามสคริปต์ในหน้า + ห้ามใส่ใน iframe (clickjacking) · ข้อความทุกอย่างใส่ด้วย textContent (XSS) · `Cache-Control: no-cache`
+- หน้า `/history` (เปิดแท็บใหม่จากหัวแชท): กราฟ monitor (SVG วาดเอง: median, p95, เส้นเกณฑ์ช้า, แถบแดง = รอบที่ล่ม) + ตารางรายชั่วโมง + รายการ snapshot กดดูผลแต่ละ tool · API เป็น GET อย่างเดียว ไม่ส่ง raw
+- `lab/web_tunnel.py`: ท่อ 127.0.0.1:8775 → `docker exec client socat` → nta web ใน client (แบบ ssh -L) — เปิดเว็บใน lab ได้โดยไม่ต้องให้ nta web ฟังนอก 127.0.0.1
+- **Demo หอ vs hotspot ใน lab ผ่าน:** list_snapshots → ถามว่าต่อเน็ตไหน → วัด `dorm` → โค้ดกันไม่ให้วัด hotspot ก่อนผู้ใช้สลับ (⏭️) → สลับ (`scenarios.py switch hotspot`) → "พร้อม" → วัด hotspot → compare_snapshots → สรุปว่าหอดีกว่า (A 0.06 vs 36.5 ms · B 0.09 vs 67.2 ms — lab ตั้งให้ hotspot แย่) · `/history` เห็น snapshot ทั้งสอง
+- ตำหนิใน demo: โมเดลเรียก compare_snapshots ไม่ใส่ argument → 💥 `TypeError` ดิบโผล่ในแชท (แล้วแก้เองได้) · บอกว่า DNS ของ hotspot "เร็วสุด 0 ms" (ใน lab DNS อยู่ใน LAN ไม่ผ่าน hotspot) · แนะนำเปลี่ยน channel Wi-Fi ให้ hotspot และพูดถึง tcpdump (ไม่ใช่ tool ของ NTA) · ไม่ทำการ์ดรายงาน
+
 ## งานที่ Matcha ต้องทำเอง (ตั้งค่าเครื่อง / ลองบนเน็ตจริง)
 - ตั้ง `OLLAMA_CONTEXT_LENGTH=8192` แล้วเปิด Ollama ใหม่ — ตอนลองใน lab NTA เตือนว่า Ollama ให้ context จริงแค่ 4096 (หรือตั้ง `NTA_CONTEXT_LENGTH=4096` ให้ตรง)
 - ปิดเงื่อนไข Phase 4: เทียบหอ vs hotspot จริง + monitor ข้ามคืน
@@ -77,6 +86,8 @@
 - ตอบคำถามทบทวน 2 ข้อล่าสุด (bufferbloat vs ความเร็ว · ทำไมตอนอัปปิงพุ่งด้วย)
 
 ## Backlog เล็กๆ (เจอแล้ว ยังไม่แก้)
+- จาก Phase 7: โมเดลเรียก tool โดยขาด argument → `TypeError: ... missing 2 required positional arguments` แสดงดิบในแชท · ควรแปลงเป็น ToolResult error ภาษาไทยที่บอกว่าขาดอะไร
+- จาก Phase 7: run_test_suite ใน lab วัด tcp_latency ที่ port 443 ของ gameserver (ฟัง 7777) → ❌ ทุกครั้ง
 - dns_benchmark: ถ้า DNS ตอบ NXDOMAIN ทุกชื่อ จะสรุปว่า "ถาม DNS ไม่ได้เลย / UDP 53 ถูกบล็อก" ทั้งที่ DNS ตอบอยู่
 - `nta check --summary` แสดงข้อสรุปแทนตาราง (ตั้งใจออกแบบ ไม่ใช่บั๊ก — จดไว้กันสงสัยซ้ำ)
 - ช่วง C วัดด้วย ping → server ที่ไม่ตอบ ping (เช่น gameserver) วัดช่วง C ไม่ได้ ต้องใช้ tcp_latency (ดูว่า AI รู้จักสลับไหมใน run_eval)
@@ -99,6 +110,14 @@
 docker compose -f lab/docker-compose.yml up -d --build
 docker compose -f lab/docker-compose.yml down
 ```
+เว็บแชท (บนเครื่องเรา) / เว็บแชทใน lab ผ่านท่อ:
+```powershell
+.\.venv\Scripts\nta.exe web
+docker exec -d nta-lab-client-1 nta web --no-open
+.\.venv\Scripts\python.exe lab/web_tunnel.py
+```
+(แบบ lab เปิด http://127.0.0.1:8775 · ปิด nta web ใน lab ด้วย `docker restart nta-lab-client-1`)
+
 ลอง scenario:
 ```powershell
 .\.venv\Scripts\python.exe lab/scenarios.py list
