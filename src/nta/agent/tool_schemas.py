@@ -25,6 +25,7 @@ GROUPS: dict[str, tuple[str, ...]] = {
         # → ถามกลับ / พูดว่า "กำลังวัด" แต่ไม่เรียก / หยิบ tool ที่มองเห็นมาตอบแทน
         "run_test_suite", "list_snapshots", "compare_snapshots", "get_monitor_results",
         "lookup_concept",  # คำถามความรู้มาได้ตั้งแต่ข้อความแรก
+        "diagnose",  # rule engine (12/12 ใน lab) — ต้องมองเห็นตั้งแต่แรก
         "enable_tools", "report_plan", "show_report",
     ),
     "connectivity": ("captive_portal_check", "tcp_port_check", "http_check", "traceroute"),
@@ -76,6 +77,12 @@ _ALL = [
                       "description": "a hostname such as github.com — not an IP address"},
            "record": {"type": "string", "enum": list(RECORD_TYPES)}},
           ("target",)),
+    _tool("diagnose", "NTA's tested checks + diagnosis (root cause first) for a described "
+          "problem. kind=connect: site/internet will not open. kind=slow: slow, lag, ping, "
+          "stutter, game/voice cannot connect.",
+          {"kind": {"type": "string", "enum": ["connect", "slow"]},
+           "target": OPTIONAL_TARGET},
+          ("kind",)),
     _tool("lookup_concept", "Search NTA's Thai knowledge base for a networking concept (latency, "
           "jitter, packet loss, NAT, ...). Returns the best page in full; base your answer on it.",
           {"question": {"type": "string", "maxLength": QUESTION_MAX,

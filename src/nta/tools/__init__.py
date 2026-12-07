@@ -12,6 +12,7 @@ from nta.tools.connectivity.ping import ping_host
 from nta.tools.connectivity.tcp import tcp_port_check
 from nta.tools.connectivity.traceroute import traceroute
 from nta.tools.connectivity.wifi import wifi_info
+from nta.tools.diagnose import diagnose
 from nta.tools.history.background import start_monitor
 from nta.tools.history.monitor_results import get_monitor_results
 from nta.tools.history.snapshots import compare_snapshots, list_snapshots
@@ -56,4 +57,6 @@ TOOL_REGISTRY: dict[str, Callable[..., ToolResult]] = {
     "get_monitor_results": get_monitor_results,
     # knowledge
     "lookup_concept": lookup_concept,  # อ่าน docs/kb อย่างเดียว
+    # rule engine (nta check/perf --summary) เป็น tool ตัวเดียว — tool เบาทั้งหมด
+    "diagnose": diagnose,
 }

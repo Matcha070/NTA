@@ -31,6 +31,7 @@ packages = ["src/nta"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["auto_diagnose: เปิด auto-diagnose ของ session (ปกติ conftest ปิดไว้)"]
 
 [tool.ruff]
 line-length = 100

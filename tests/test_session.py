@@ -8,7 +8,7 @@ import openai
 import pytest
 
 from nta.agent.session import MAX_CALLS_PER_TURN, ChatSession, estimate_tokens
-from nta.agent.tool_schemas import GROUPS
+from nta.agent.tool_schemas import GROUPS, schemas_for
 from nta.models import ToolResult
 from nta.settings import Settings
 from nta.tools import TOOL_REGISTRY
@@ -164,6 +164,56 @@ def test_nat_opens_only_when_a_game_cannot_connect(ran, text, nat):
     s = session(say("ok"))
     s.ask(text)
     assert ("nat" in s.groups) is nat
+
+
+@pytest.mark.auto_diagnose
+# ---------- eval รอบ 1–3: AI 7–9/12 (ไม่เรียก tool ที่ตรงอาการ) vs rule engine 12/12 ----------
+# → ข้อความที่บอกอาการ = รัน diagnose (rule engine) ให้ก่อนถามโมเดล แล้วโมเดลอธิบายผล
+@pytest.mark.parametrize(("text", "args"), [
+    ("เข้าเว็บ web.lab.test ไม่ได้ ช่วยดูหน่อยครับ", {"kind": "connect", "target": "web.lab.test"}),
+    ("เน็ตใช้ไม่ได้เลย เข้าเว็บไหนก็ไม่ได้", {"kind": "connect"}),
+    ("เน็ตกระตุกเป็นพักๆ เล่นเกมแล้ววาร์ปบ่อย", {"kind": "slow"}),
+    ("เข้า web.lab.test ช้ามาก แต่เว็บอื่นปกติ", {"kind": "slow", "target": "web.lab.test"}),
+    ("เข้าเว็บได้ปกติ แต่เกมออนไลน์กับ voice chat ต่อไม่ติดเลย", {"kind": "slow"}),  # perf มี NAT
+])
+def test_symptoms_run_the_rule_engine_before_asking_the_model(ran, text, args):
+    s = session(say("ok"), say("ไม่ทำการ์ด"))  # ผล engine อย่างเดียวก็สะกิดให้ทำการ์ด
+    s.ask(text)
+    assert ran == [("diagnose", args)]
+    first = s.client.requests[0]["messages"]
+    assert first[-1]["role"] == "tool" and "diagnose ok" in first[-1]["content"]
+    assert s.stats.tool_calls == 1  # นับรวมในเพดาน 15
+    assert [e["name"] for e in s.transcript if e["kind"] == "tool"] == ["diagnose"]
+
+
+@pytest.mark.auto_diagnose
+@pytest.mark.parametrize("text", [
+    "ping 1.1.1.1",  # ขอวัดอย่างเดียว → ทำแค่นั้น
+    "เช็ค port 443 ของ github.com ให้หน่อย",
+    "IP ของเครื่องผมคืออะไร",
+    "ตอนนี้ต่อเน็ตหออยู่ อยากรู้ว่าเน็ตหอกับ hotspot มือถือ อันไหนดีกว่ากัน",
+])
+def test_no_rule_engine_run_without_a_described_problem(ran, text):
+    s = session(say("ok"))
+    s.ask(text)
+    assert "diagnose" not in [n for n, _ in ran]
+
+
+@pytest.mark.auto_diagnose
+def test_rule_engine_runs_once_per_chat(ran):
+    # ยังไม่มีการ์ด → ทุก turn ที่ตอบข้อความเฉยๆ ถูกสะกิด 1 ครั้ง (เหมือนกติกาเดิม)
+    s = session(say("ok"), say("ไม่ทำการ์ด"), say("ok"), say("ไม่ทำการ์ด"))
+    s.ask("เน็ตกระตุก")
+    s.ask("ยังกระตุกอยู่เลย")
+    assert [n for n, _ in ran] == ["diagnose"]
+
+
+@pytest.mark.auto_diagnose
+def test_rule_engine_result_alone_is_enough_for_a_report_card(ran):
+    s = session(say("DNS ของบ้านเสียครับ"), call(("show_report", NO_NUMBERS)), say("ดูการ์ดครับ"))
+    shown = reported(s)
+    assert s.ask("เข้าเว็บ web.lab.test ไม่ได้") == "ดูการ์ดครับ"
+    assert len(shown) == 1
 
 
 def test_no_symptom_words_keep_the_menu_small(ran):
@@ -598,6 +648,25 @@ def test_old_tool_results_shrink_to_one_line_when_context_is_nearly_full(big_pin
     assert "ping_host" in old and "pass" in old and "avg 47.6 ms" in old
     assert "10999" not in old  # data ก้อนใหญ่หายไป
     assert "10999" in new  # ผลของข้อความปัจจุบันยังอยู่ครบ
+
+
+def test_tool_menu_is_estimated_with_its_own_ratio():
+    # วัดกับ Ollama จริง: เมนู tool (JSON อังกฤษ) ~4.5 ตัวอักษร/token · ข้อความไทย/ตัวเลข ~2.4–3.4
+    from nta.agent.session import CHARS_PER_TOKEN, TOOL_CHARS_PER_TOKEN
+
+    msgs, tools = [{"role": "user", "content": "สวัสดี"}], [{"name": "x" * 90}]
+    assert estimate_tokens(msgs, tools) == (len(json.dumps(msgs, ensure_ascii=False)) // CHARS_PER_TOKEN
+                                            + len(json.dumps(tools)) // TOOL_CHARS_PER_TOKEN)
+    assert CHARS_PER_TOKEN < TOOL_CHARS_PER_TOKEN < 4.5  # ยังประมาณเกินจริงไว้เผื่อ
+
+
+def test_prompt_and_core_menu_leave_room_for_the_chat():
+    """ก่อนแก้: prompt + เมนู core = 95% ของงบตั้งแต่ข้อความแรก → แชท 2 ข้อความก็ถูกบีบแล้ว"""
+    from nta.agent.session import COMPACT_AT, SYSTEM_PROMPT
+
+    used = estimate_tokens([{"role": "system", "content": SYSTEM_PROMPT}], schemas_for({"core"}))
+    # ก่อนเพิ่ม diagnose ใช้ ~91% · ตอนนี้ ~80% · เพดานกัน prompt/เมนูโตจนไม่เหลือที่ให้ผล tool
+    assert used < Settings().context_length * COMPACT_AT * 0.85
 
 
 def test_short_chats_are_not_compacted(ran):

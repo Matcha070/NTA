@@ -32,6 +32,7 @@ from nta.models import InvestigationPlan, Report
 from nta.settings import Settings
 from nta.tools import TOOL_REGISTRY
 from nta.tools.knowledge.lookup import QUESTION_MAX
+from nta.validation import InvalidInput, validate_target
 
 MAX_CALLS_PER_TURN = 15  # กฎความปลอดภัยข้อ 5
 REPEAT_LIMIT = 3  # tool เดิม + argument เดิม ครั้งที่ 3 → ไม่รันซ้ำ
@@ -43,6 +44,10 @@ COMPACT_AT = 0.7  # ใช้ context เกิน 70% → ย่อผล tool 
 # จึงใช้นับไม่ได้. วัดกับ qwen3:8b: ไทย ~3.4 ตัวอักษร/token, JSON ตัวเลขเยอะ ~2.4 (ตัวเลขแยกทีละหลัก)
 # → ใช้ 2 ให้ประมาณเกินเสมอ: ย่อเร็วไปหน่อยไม่เป็นไร แต่ประมาณขาด = Ollama ตัดของทิ้งเงียบๆ
 CHARS_PER_TOKEN = 2
+# เมนู tool = JSON ภาษาอังกฤษ: วัดกับ qwen3:8b (prompt_eval_count) ได้ ~4.5 ตัวอักษร/token
+# ใช้ 2 แบบข้อความ = เกินจริง 2.2 เท่า → prompt + เมนู core กินงบ 95% ตั้งแต่ข้อความแรก
+# ใช้ 3 = ยังประมาณเกิน ~1.5 เท่าไว้เผื่อ
+TOOL_CHARS_PER_TOKEN = 3
 COMPACTED = "[older result, details removed]"
 LIMIT_NOTE = (
     f"Tool limit reached ({MAX_CALLS_PER_TURN} calls). Do not call tools. "
@@ -63,6 +68,10 @@ when the problem happens). Asking ends your turn.
 connectivity, performance, nat, history (background monitor). For anything needing 3+ tool \
 calls, call report_plan first; call it again if results change your plan. When the investigation reaches a conclusion, \
 call show_report.
+- Problems: NTA runs diagnose (tested rule engine) when the user describes a problem. Its \
+first ❌ finding is the root cause: base your answer and show_report on it; never contradict \
+it with a guess. If it finds nothing but the problem remains, measure what it skips: \
+bufferbloat_test, bandwidth_test, the user's game server. Call diagnose for a new problem.
 - Ask the user to do something you cannot (switch Wi-Fi, move closer to the router, plug in a \
 cable), then end your turn and continue when they reply.
 
@@ -177,6 +186,13 @@ NUMBERS_NOTE = (
     "message: {numbers}. Do not call tools. Rewrite the whole reply in Thai using only numbers "
     "from those sources; remove the others."
 )
+# eval รอบ 1–3: AI เลือก tool เอง 7–9/12 (แกว่ง) vs rule engine 12/12 → ข้อความบอกอาการ = รัน
+# diagnose ให้ก่อนถามโมเดล 1 ครั้งต่อแชท · ช้า/กระตุก/เกม-voice ต่อไม่ติด → slow (perf มี NAT ด้วย)
+# · เข้าไม่ได้ → connect · ขอวัดอย่างเดียว ("ping 1.1.1.1", "เช็ค port 443") = ไม่ใช่อาการ ไม่รัน
+CANT_CONNECT = re.compile(r"ไม่ได้|ต่อไม่ติด|เข้าไม่ถึง|ล่ม", re.IGNORECASE)
+HOST_IN_TEXT = re.compile(r"(?<![\w.-])(?:\d{1,3}(?:\.\d{1,3}){3}|(?:[a-z0-9-]+\.)+[a-z]{2,})(?![\w-])",
+                          re.IGNORECASE)
+AUTO_DIAGNOSE_ID = "auto_diagnose"
 # eval Phase 6: qwen3:8b ไม่เคยเรียก show_report เอง (0/13) แม้ผู้ใช้ขอให้สรุป → วัดไปแล้ว ≥ 2 tool
 # (ต่างชนิด) แต่ตอบเป็นข้อความเฉยๆ = สะกิด 1 ครั้งโดยให้เมนูมีแค่ show_report · วัดอย่างเดียว = ไม่บังคับ
 REPORT_AFTER = 2
@@ -203,9 +219,10 @@ def strip_think(text: str | None) -> str:
     return THINK.sub("", text or "").strip()
 
 
-def estimate_tokens(*parts) -> int:
-    """ประมาณจำนวน token ของสิ่งที่จะส่งให้โมเดล (messages, tools)"""
-    return sum(len(json.dumps(p, ensure_ascii=False)) for p in parts) // CHARS_PER_TOKEN
+def estimate_tokens(messages, tools) -> int:
+    """ประมาณจำนวน token ของสิ่งที่จะส่งให้โมเดล — เมนู tool ใช้อัตราของตัวเอง (JSON อังกฤษ อัดแน่นกว่า)"""
+    return (len(json.dumps(messages, ensure_ascii=False)) // CHARS_PER_TOKEN
+            + len(json.dumps(tools, ensure_ascii=False)) // TOOL_CHARS_PER_TOKEN)
 
 
 def compact_line(content: str) -> str:
@@ -250,6 +267,27 @@ def _assistant_entry(msg) -> dict:
     return entry
 
 
+def diagnose_kind(text: str) -> str | None:
+    """ชนิดของ diagnose จากคำบอกอาการ — None = ไม่ได้เล่าอาการ (เช่นขอวัดอย่างเดียว)"""
+    if CONCEPT_WORDS.search(text):  # คำถามความรู้ ("jitter คืออะไร", "ทำไมเน็ตช้า") → เปิด kb ไม่ต้องวัด
+        return None
+    if SYMPTOM_GROUPS["performance"].search(text) or SYMPTOM_GROUPS["nat"].search(text):
+        return "slow"
+    if SYMPTOM_GROUPS["connectivity"].search(text) and CANT_CONNECT.search(text):
+        return "connect"
+    return None
+
+
+def target_in(text: str) -> str | None:
+    """ชื่อเว็บ/IP แรกในข้อความที่ผ่าน validation.py (ไม่มี/ไม่ผ่าน = None)"""
+    for m in HOST_IN_TEXT.finditer(text):
+        try:
+            return validate_target(m.group())
+        except InvalidInput:
+            continue
+    return None
+
+
 class ChatSession:
     def __init__(
         self,
@@ -276,6 +314,7 @@ class ChatSession:
         self.measured: list[str] = []  # label ที่วัดในแชทนี้ (ทั้งแชท) — กันเทียบกับของเก่า
         self.old_warned: set[str] = set()  # label เก่าที่เตือนไปแล้ว → เรียกซ้ำ = ตั้งใจ
         self.groups: set[str] = {"core"}
+        self.diagnosed = False  # รัน diagnose อัตโนมัติไปแล้วในแชทนี้ (1 ครั้งต่อแชท)
         self.unverified: list[str] = []  # ตัวเลขในคำตอบล่าสุดที่หาไม่เจอในหลักฐาน
         self.foreign: list[str] = []  # คำภาษาอื่นที่ยังเหลือในคำตอบล่าสุด (หลังขอให้เขียนใหม่แล้ว)
         self.messages: list[dict] = [{"role": "system", "content": SYSTEM_PROMPT}]
@@ -304,7 +343,8 @@ class ChatSession:
         self.stats = TurnStats()
         seen: Counter = Counter()
         self.groups |= {g for g, words in SYMPTOM_GROUPS.items() if words.search(user_text)}
-        calls = self._auto_lookup(user_text)  # นับรวมในเพดาน 15 call ด้วย
+        # นับรวมในเพดาน 15 call ด้วย
+        calls = self._auto_diagnose(user_text) + self._auto_lookup(user_text)
         self.stats.tool_calls = calls
         try:
             while True:
@@ -364,7 +404,8 @@ class ChatSession:
         names = {e["name"] for e in self.transcript[last + 1:]
                  if e["kind"] == "tool" and e["status"] not in ("skipped", "error")
                  and e["name"] not in NOT_MEASURED}
-        return len(names) >= REPORT_AFTER
+        # diagnose = ชุดตรวจหลายขั้น + ข้อสรุปของ engine ในตัว → ตัวเดียวก็พอทำการ์ด
+        return len(names) >= REPORT_AFTER or "diagnose" in names
 
     def _push_report(self) -> str:
         """สะกิด 1 ครั้ง (เมนูมีแค่ show_report) → คำปิดท้ายหลังแสดงการ์ด · ไม่ทำ/การ์ดผิด = "" """
@@ -525,13 +566,38 @@ class ChatSession:
             return 0
         if self.on_tool:
             self.on_tool("lookup_concept", args)
-        self.messages.append({"role": "assistant", "content": "", "tool_calls": [{
-            "id": AUTO_LOOKUP_ID, "type": "function",
-            "function": {"name": "lookup_concept",
-                         "arguments": json.dumps(args, ensure_ascii=False)}}]})
-        self._record_tool("lookup_concept", args, result.status, result.summary, result.data)
-        self._reply(AUTO_LOOKUP_ID, result.model_dump_json(exclude={"raw", "duration_ms"}))
+        self._inject(AUTO_LOOKUP_ID, "lookup_concept", args, result)
         return 1
+
+    def _auto_diagnose(self, user_text: str) -> int:
+        """ข้อความบอกอาการ → รัน rule engine (diagnose) ให้ แล้วใส่ผลในประวัติเหมือนโมเดลเรียกเอง
+
+        1 ครั้งต่อแชท (อาการเดิมพิมพ์ซ้ำ ไม่ต้องวัด ~20 วิ ใหม่ · โมเดลเรียก diagnose เองได้ถ้าจำเป็น)
+        คืนจำนวน tool call ที่ใช้ไป (0 หรือ 1)
+        """
+        kind = diagnose_kind(user_text)
+        if kind is None or self.diagnosed:
+            return 0
+        self.diagnosed = True
+        args: dict = {"kind": kind}
+        if target := target_in(user_text):
+            args["target"] = target
+        if self.on_tool:  # ใช้เวลา ~20 วิ → ให้ UI แสดง ⚙️ ก่อนเริ่ม
+            self.on_tool("diagnose", args)
+        try:
+            result = TOOL_REGISTRY["diagnose"](**args)
+        except Exception:  # noqa: BLE001 — ตรวจไม่ได้ก็ให้โมเดลวัดเองตามปกติ
+            return 0
+        self._inject(AUTO_DIAGNOSE_ID, "diagnose", args, result)
+        return 1
+
+    def _inject(self, call_id: str, name: str, args: dict, result) -> None:
+        """ใส่ผล tool ที่โค้ดรันให้ ลงประวัติในรูป "โมเดลเรียก tool แล้วได้ผล" (โมเดลอ่านต่อได้เลย)"""
+        self.messages.append({"role": "assistant", "content": "", "tool_calls": [{
+            "id": call_id, "type": "function",
+            "function": {"name": name, "arguments": json.dumps(args, ensure_ascii=False)}}]})
+        self._record_tool(name, args, result.status, result.summary, result.data)
+        self._reply(call_id, result.model_dump_json(exclude={"raw", "duration_ms"}))
 
     def _typed(self) -> str:
         """ทุกข้อความที่ผู้ใช้พิมพ์เองในแชทนี้ (ตัวเล็ก) — ไม่รวมข้อความสะกิดภายใน"""
