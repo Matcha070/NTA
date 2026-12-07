@@ -18,7 +18,7 @@
 | 3 | AI chat (`nta chat`) | ✅ เสร็จ | ลองคุยตอนถอดสาย/ปิด Wi-Fi จริง (Matcha) |
 | 4 | Snapshot / Compare / Monitor | 🟡 โค้ดเสร็จ | **เงื่อนไขเสร็จยังไม่ผ่าน:** เทียบหอ vs hotspot บนเน็ตจริง · monitor ข้ามคืนแล้วถาม "ช่วงไหนแย่สุด" · คำสั่งหยุด monitor · เช็คว่า SSID เปลี่ยนจริงก่อนวัดชุดที่ 2 |
 | 5 | Knowledge base 28 หน้า + `--explain` + `--debug` | ✅ ปิดแล้ว | Matcha ตรวจหน้า kb บางหน้า |
-| 6 | Network Lab + Eval | ✅ เงื่อนไขผ่าน (รอ Matcha ยืนยันปิด) | AI ถูก 7 → 9 → 8 → **10**/12 (เป้า ≥ 10) + compare_two ✅ |
+| 6 | Network Lab + Eval | ✅ ปิดแล้ว (2026-12-07) | AI ถูก 7 → 9 → 8 → **10**/12 (เป้า ≥ 10) + compare_two ✅ |
 | 7 | Web Chat UI | ⬜ ยังไม่เริ่ม | — |
 | 8 | Polish (README, CI, resume) | ⬜ ยังไม่เริ่ม | — |
 
@@ -46,7 +46,7 @@
   - ❌ wrong_dns, port_blocked, web_500 (ping + DNS แล้วเดา ไม่เรียก tcp_port_check / http_check) · udp_blocked (ไม่วัด NAT แต่ตอบ "Moderate") · bufferbloat (ไม่เรียก bufferbloat_test)
   - ข้อละ 52–121 วิ · regex อัตโนมัติให้ 9/13 (ผ่านผิด 2: คำว่า firewall/UDP อยู่ในคำแนะนำหรือคำถาม · ตกผิด 1: compare_two แก้แล้ว) → ตัวเลข regex ใช้ดูคร่าวๆ ต้องอ่านเองเสมอ
 
-## Phase 6 — ยังเหลือ
+## Phase 6 — รอบ eval และสิ่งที่ยกไปทำทีหลัง
 - **รอบ 2 (Matcha เลือก "ปรับ agent แล้วรันใหม่"): 9/12 + compare_two ✅ · การ์ด 9/13** — ตาราง 2 รอบใน README
   - แก้: เปิดกลุ่ม tool ตามคำบอกอาการ (`SYMPTOM_GROUPS`) · prompt ห้ามสรุปจาก ping+DNS อย่างเดียว / bufferbloat_test / ห้ามบอก NAT ที่ไม่ได้วัด · วัด ≥ 2 tool แต่ตอบข้อความเฉยๆ → สะกิดให้ทำการ์ด 1 ครั้ง
   - ✅ ขึ้น: port_blocked, web_500, udp_blocked, bufferbloat · ◐ wrong_dns (เจอ IP ที่ต่อไม่ได้ แต่ไม่ฟันธงว่า DNS ผิด)
@@ -62,8 +62,9 @@
   - ตำหนิที่เจอ: slow_dns ตอบภาษาอังกฤษ · dns_down เสนอ "NTA เปลี่ยน DNS ให้อัตโนมัติ" (ทำไม่ได้ และไม่ควร — กฎข้อ 4) · เรียก 1.1.1.1 ว่า Google DNS อีก · lan_jitter ไม่ทำการ์ด
 - **เจอระหว่างทาง: context จริงของ Ollama = 4096** (`ollama ps`) แต่ NTA ตั้ง 8192 · prompt + เมนู core ≈ 2,500 token → ผล tool อีกหลายตัวก็เกิน แล้ว Ollama ตัดข้อความเก่าสุด (system prompt) ทิ้งเงียบๆ · ทุกรอบรันที่ 4096 เหมือนกัน (เทียบกันได้) · แก้ตัวประมาณ token ของเมนู tool แล้ว (วัดจริง ~4.5 ตัวอักษร/token)
 
-1. **ทางต่อที่เป็นไปได้ (รอ Matcha):**
-   - ปิด Phase 6 ตามผลรอบ 4 · หรือรันยืนยันอีกรอบก่อน (~40 นาที) เพราะเพิ่งรันรอบเดียว
+- **Matcha เลือกปิด Phase 6 ตามผลรอบ 4** (รันรอบเดียว ไม่ได้รันยืนยัน)
+1. **ยกไปทำทีหลัง (ไม่บังคับ):**
+   - รัน eval ซ้ำหลายรอบดู % ถูกต่อข้อ (~40 นาที/รอบ)
    - ทดลอง context 8192 (`OLLAMA_CONTEXT_LENGTH` เป็นการตั้งค่าเครื่องของ Matcha) แล้วรัน eval เทียบ
    - ให้ AI เรียก tool ⚠️ จริงแทนถามเป็นข้อความ (bufferbloat / low_bandwidth)
 2. (ถ้าอยาก) เทียบ qwen3:4b — ต้องดาวน์โหลดโมเดลก่อน (ถาม Matcha)
