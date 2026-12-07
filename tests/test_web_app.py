@@ -111,7 +111,7 @@ def test_old_chats_are_dropped(client):
 
 # ---------- ประตูหน้าบ้าน: Host / Origin ----------
 
-@pytest.mark.parametrize("host", ["evil.example", "192.168.1.20", "0.0.0.0"])
+@pytest.mark.parametrize("host", ["evil.example", "192.168.50.20", "0.0.0.0"])
 def test_other_host_names_are_refused(made, host):
     """DNS rebinding: เว็บร้ายชี้ชื่อตัวเองมาที่ 127.0.0.1 → Host ยังเป็นชื่อเว็บร้าย"""
     c = TestClient(create_app(lambda: FakeSession()), base_url=f"http://{host}:8765")
