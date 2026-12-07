@@ -1,0 +1,48 @@
+# CI — ตรวจทุก push / pull request บนเครื่องสะอาดของ GitHub: ruff (lint) + pytest
+# - เทสไม่เรียก ping / Ollama จริง (ใช้ fixture + client ปลอม) → รันบนเครื่องไหนก็ได้ผลเดิม
+# - Linux + Windows: NTA แปลผลคำสั่งแยกตาม OS · Python 3.11 = ขั้นต่ำใน pyproject.toml
+# - สิทธิ์แค่อ่านโค้ด (least privilege): job นี้แก้ repo / ปล่อย release ไม่ได้
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:  # push ซ้อนกันเร็วๆ → ยกเลิกรอบเก่า รันแค่รอบล่าสุด
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: ${{ matrix.os }} · Python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false  # Windows พัง ก็ยังอยากเห็นผล Linux
+      matrix:
+        include:
+          - {os: ubuntu-latest, python: "3.11"}
+          - {os: ubuntu-latest, python: "3.12"}
+          - {os: windows-latest, python: "3.12"}
+    env:
+      PYTHONUTF8: "1"  # Windows: พิมพ์ภาษาไทยใน output ของเทสได้ (ไม่งั้น cp1252 พัง)
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false  # ไม่ทิ้ง token ไว้ในเครื่องหลัง checkout
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: ติดตั้ง
+        run: python -m pip install -e ".[dev]"
+      - name: ruff
+        run: ruff check .
+      - name: pytest
+        run: python -m pytest -q
