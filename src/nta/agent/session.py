@@ -505,6 +505,13 @@ class ChatSession:
 
         allowed = SCHEMAS[name]["function"]["parameters"]["properties"]
         args = {k: v for k, v in args.items() if k in allowed}  # ตัด argument นอกเมนู (เช่น timeout)
+        # ขาดช่องที่เมนูบังคับ → บอกโมเดลว่าขาดอะไร ไม่เรียก tool (ไม่งั้นได้ TypeError ดิบโผล่ในแชท)
+        missing = [k for k in SCHEMAS[name]["function"]["parameters"].get("required", [])
+                   if k not in args]
+        if missing:
+            self._record_tool(name, args, "error", f"โมเดลส่งค่าไม่ครบ: ขาด {', '.join(missing)}")
+            return self._reply(tc.id, f"ERROR: missing required argument(s) for {name}: "
+                                      f"{', '.join(missing)}. Call it again with them.")
         key = (name, json.dumps(args, sort_keys=True))
         seen[key] += 1
         if seen[key] >= REPEAT_LIMIT:

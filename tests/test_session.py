@@ -249,6 +249,19 @@ def test_tool_crash_does_not_break_the_chat(monkeypatch):
     assert "ERROR" in tool_replies(s)[0] and "driver exploded" in tool_replies(s)[0]
 
 
+def test_missing_arguments_are_explained_not_crashed(ran):
+    """เจอใน demo Phase 7: โมเดลเรียก compare_snapshots() ไม่ใส่ label → TypeError ดิบโผล่ในแชท"""
+    s = session(call(("ping_host", {})), call(("ping_host", {"target": "1.1.1.1"})), say("ok"))
+    shown = []
+    s.on_tool_done = shown.append
+    s.ask("ping ให้หน่อย")
+    assert ran == [("ping_host", {"target": "1.1.1.1"})]  # รอบที่ขาด target ไม่ได้รัน tool เลย
+    reply = tool_replies(s)[0]
+    assert "missing required argument" in reply and "target" in reply
+    assert (shown[0]["status"], shown[0]["summary"]) == ("error", "โมเดลส่งค่าไม่ครบ: ขาด target")
+    assert "TypeError" not in reply + shown[0]["summary"]
+
+
 # ---------- guardrails ----------
 def test_same_call_third_time_reuses_result(ran):
     same = ("ping_host", {"target": "1.1.1.1"})
