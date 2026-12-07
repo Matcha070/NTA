@@ -4,6 +4,8 @@
 """
 
 import inspect
+import threading
+import webbrowser
 from dataclasses import replace
 from pathlib import Path
 
@@ -489,6 +491,26 @@ def _check_context(settings: Settings) -> str | None:
     return settings.model
 
 
+def _ready_settings(model: str | None) -> Settings:
+    """โหลด settings + ด่านตรวจ Ollama ก่อนเปิดร้าน (ใช้ทั้ง nta chat และ nta web)"""
+    try:
+        settings = load_settings()
+    except SettingsError as e:
+        console.print(f"[red]{escape(str(e))}[/red]")
+        raise typer.Exit(2) from None
+    if model:
+        settings = replace(settings, model=model)
+
+    health = check_llm(settings)
+    if not health.ok:
+        console.print(f"[red]❌ {escape(health.message)}[/red]")
+        if "nta check" not in health.message:
+            console.print(FALLBACK)
+        raise typer.Exit(1)
+    console.print(f"✅ {escape(health.message)}")
+    return settings
+
+
 @app.command("chat")
 def chat_cmd(
     model: str | None = typer.Option(None, "--model", "-m", help="ชื่อโมเดล (แทน NTA_MODEL)"),
@@ -500,21 +522,7 @@ def chat_cmd(
     ),
 ) -> None:
     """คุยกับ NTA เป็นภาษาไทย — AI บนเครื่อง (Ollama) เลือกเรียก tools เอง"""
-    try:
-        settings = load_settings()
-    except SettingsError as e:
-        console.print(f"[red]{escape(str(e))}[/red]")
-        raise typer.Exit(2) from None
-    if model:
-        settings = replace(settings, model=model)
-
-    health = check_llm(settings)
-    if not health.ok:  # ด่านตรวจก่อนเปิดร้าน
-        console.print(f"[red]❌ {escape(health.message)}[/red]")
-        if "nta check" not in health.message:
-            console.print(FALLBACK)
-        raise typer.Exit(1)
-    console.print(f"✅ {escape(health.message)}")
+    settings = _ready_settings(model)
     console.print(CHAT_HELP, markup=False, style="dim")
 
     session = _new_session(settings, explain=explain)
@@ -555,6 +563,40 @@ def chat_cmd(
             console.print(stats_line(session.stats, session.settings.context_length),
                           style="dim", markup=False)
     console.print("👋 แล้วพบกันใหม่")
+
+
+# เว็บแชท (Phase 7) — ผูก 127.0.0.1 เท่านั้น และตั้งใจไม่มีตัวเลือก --host:
+# เปิดให้ทุก interface (0.0.0.0) = คนอื่นในหอ/ร้านกาแฟสั่งเครื่องเรา ping/traceroute ไปที่ไหนก็ได้
+WEB_HOST = "127.0.0.1"
+WEB_PORT = 8765
+
+
+def _open_later(url: str) -> None:
+    """เปิดเบราว์เซอร์หลัง server พร้อม (~1 วิ) — เปิดก่อนจะเจอหน้า "เชื่อมต่อไม่ได้" """
+    threading.Timer(1.0, webbrowser.open, args=(url,)).start()
+
+
+@app.command("web")
+def web_cmd(
+    model: str | None = typer.Option(None, "--model", "-m", help="ชื่อโมเดล (แทน NTA_MODEL)"),
+    port: int = typer.Option(WEB_PORT, "--port", min=1024, max=65535,
+                             help="port ของเว็บ (1024–65535 ไม่ต้องใช้สิทธิ์ admin)"),
+    open_browser: bool = typer.Option(True, "--open/--no-open", help="เปิดเบราว์เซอร์ให้เลย"),
+) -> None:
+    """เว็บแชท: คุยกับ NTA ผ่านเบราว์เซอร์ (เปิดได้เฉพาะบนเครื่องนี้)"""
+    import uvicorn  # import ตอนใช้: คำสั่งอื่นไม่ต้องโหลด web server
+
+    from nta.web.app import create_app
+
+    settings = _ready_settings(model)
+    url = f"http://{WEB_HOST}:{port}"
+    console.print(f"🌐 เว็บแชท: {url}   (Ctrl+C = ปิด)")
+    console.print(f"[dim]เปิดได้เฉพาะบนเครื่องนี้ ({WEB_HOST}) — เครื่องอื่นในเครือข่ายเข้ามาสั่ง "
+                  "ping/traceroute ผ่านเครื่องเราไม่ได้[/dim]")
+    if open_browser:
+        _open_later(url)
+    uvicorn.run(create_app(lambda: make_session(settings)), host=WEB_HOST, port=port,
+                log_level="warning")
 
 
 if __name__ == "__main__":

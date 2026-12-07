@@ -15,6 +15,8 @@ const sendButton = document.getElementById("send");
 let chatId = null;
 let busy = false;
 let pendingTools = []; // แถว tool ที่เริ่มแล้วแต่ยังไม่มีผล (จับคู่ tool → tool_done)
+// อยู่ท้ายแชทตลอดระหว่างทำ turn — โมเดลบนเครื่องคิดนานหลายสิบวินาที ต้องรู้ว่ายังทำงานอยู่
+const thinking = el("div", "thinking", "🤔 กำลังคิด… (โมเดลบนเครื่องอาจใช้เวลาหลายสิบวินาที)");
 
 // ---------- สร้าง element (ข้อความ = textContent เท่านั้น) ----------
 function el(tag, className, text) {
@@ -25,9 +27,16 @@ function el(tag, className, text) {
 }
 
 function add(node) {
-  log.appendChild(node);
-  log.scrollTop = log.scrollHeight; // เลื่อนไปล่างสุดทันที (smooth หลายครั้งติดกันจะไปไม่ถึง)
+  if (thinking.parentNode === log) log.insertBefore(node, thinking);
+  else log.appendChild(node);
+  scrollDown();
   return node;
+}
+
+// เรียกหลังวาด event เสร็จด้วย: add() ใส่กล่องเปล่าก่อนแล้วค่อยเติมข้อความ — ถ้าเลื่อนตอนกล่องยังว่าง
+// แล้วข้อความยาวมาทีหลัง จอจะค้างอยู่บนสุด (เจอจริงกับคำตอบแรกของแชท)
+function scrollDown() {
+  log.scrollTop = log.scrollHeight; // ทันที ไม่ใช้ smooth (หลายครั้งติดกันจะไปไม่ถึง)
 }
 
 // markdown แบบจำกัด: **ตัวหนา** และ `โค้ด` · ที่เหลือเป็นตัวอักษรตามจริง (ขึ้นบรรทัดด้วย CSS)
@@ -205,6 +214,8 @@ function setBusy(value) {
   busy = value;
   sendButton.disabled = value;
   sendButton.textContent = value ? "กำลังตรวจ…" : "ส่ง";
+  if (value) add(thinking);
+  else thinking.remove();
 }
 
 async function send(text) {
@@ -224,6 +235,7 @@ async function send(text) {
     for await (const event of sseEvents(response)) {
       if (event.kind === "idle") { finished = true; break; }
       (RENDER[event.kind] || (() => {}))(event);
+      scrollDown();
     }
     if (!finished) showMessage("error", "การเชื่อมต่อกับ NTA หลุดกลางทาง ลองส่งใหม่อีกครั้ง");
   } catch (error) {

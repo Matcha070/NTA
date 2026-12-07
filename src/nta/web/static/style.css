@@ -66,6 +66,9 @@ main {
 }
 
 .hint { color: var(--muted); text-align: center; margin: 2rem 0; }
+.thinking { color: var(--muted); font-size: 0.88rem; animation: pulse 1.6s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) { .thinking { animation: none; } }
 
 .bubble {
   padding: 0.6rem 0.9rem;

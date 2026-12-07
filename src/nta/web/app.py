@@ -73,6 +73,9 @@ def create_app(make_session: Callable[[], object]) -> FastAPI:
     async def security_headers(request: Request, call_next):
         response = await call_next(request)
         response.headers.update(SECURITY_HEADERS)
+        # ถาม server ทุกครั้งว่าไฟล์เปลี่ยนไหม (บนเครื่องเดียวกัน แทบไม่เสียเวลา)
+        # ไม่ใส่ = เบราว์เซอร์ใช้ app.js เก่าจาก cache ต่อหลังอัปเดต NTA (เจอจริงตอนลอง)
+        response.headers.setdefault("Cache-Control", "no-cache")
         return response
 
     # เพิ่มทีหลัง = ทำงานก่อน: เช็ค Host ก่อน Origin

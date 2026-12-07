@@ -151,6 +151,12 @@ def test_page_and_its_files_are_served(client):
         assert client.get(f"/static/{name}").status_code == 200
 
 
+@pytest.mark.parametrize("path", ["/", "/static/app.js", "/static/style.css"])
+def test_page_files_are_always_revalidated(client, path):
+    """อัปเดต NTA แล้วต้องได้หน้าเว็บใหม่ (เจอจริง: เบราว์เซอร์ใช้ app.js เก่าจาก cache)"""
+    assert client.get(path).headers["cache-control"] == "no-cache"
+
+
 def test_page_forbids_inline_scripts_and_framing(client):
     """CSP: สคริปต์รันได้เฉพาะไฟล์ของเรา · ห้ามเว็บอื่นใส่หน้าเราใน iframe (clickjacking ปุ่ม ⚠️)"""
     csp = client.get("/").headers["content-security-policy"]
