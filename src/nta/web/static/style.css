@@ -1,0 +1,179 @@
+/* style.css — หน้าตาเว็บแชทของ NTA (Phase 7) · สว่าง/มืดตามเครื่อง */
+:root {
+  color-scheme: light dark;
+  --bg: #f6f7f9;
+  --panel: #ffffff;
+  --text: #1c1f24;
+  --muted: #6b7280;
+  --line: #dfe3e8;
+  --accent: #2563eb;
+  --user: #dbeafe;
+  --pass: #15803d;
+  --warn: #b45309;
+  --fail: #b91c1c;
+  --skip: #6b7280;
+  font-family: "Segoe UI", "Leelawadee UI", "Noto Sans Thai", system-ui, sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #121418;
+    --panel: #1b1e24;
+    --text: #e6e8eb;
+    --muted: #9aa1ab;
+    --line: #2c3139;
+    --accent: #60a5fa;
+    --user: #1e3a5f;
+    --pass: #4ade80;
+    --warn: #fbbf24;
+    --fail: #f87171;
+  }
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--text);
+  line-height: 1.55;
+}
+
+header {
+  display: flex;
+  align-items: baseline;
+  gap: 1rem;
+  padding: 0.75rem 1.25rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+header h1 { margin: 0; font-size: 1.25rem; }
+header p { margin: 0; color: var(--muted); font-size: 0.9rem; flex: 1; }
+
+main {
+  flex: 1;
+  overflow-y: auto;
+  padding: 1rem 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  max-width: 52rem;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.hint { color: var(--muted); text-align: center; margin: 2rem 0; }
+
+.bubble {
+  padding: 0.6rem 0.9rem;
+  border-radius: 0.8rem;
+  max-width: 85%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.bubble.user { align-self: flex-end; background: var(--user); }
+.bubble.nta { align-self: flex-start; background: var(--panel); border: 1px solid var(--line); }
+.bubble.error { align-self: stretch; border: 1px solid var(--fail); color: var(--fail); }
+
+code {
+  font-family: Consolas, "Cascadia Mono", monospace;
+  font-size: 0.9em;
+  padding: 0 0.25em;
+  border-radius: 0.25em;
+  background: var(--bg);
+}
+
+/* timeline ของ tool */
+.tool {
+  display: grid;
+  grid-template-columns: 1.5rem auto 1fr;
+  gap: 0.5rem;
+  align-items: baseline;
+  font-size: 0.88rem;
+  padding: 0.25rem 0.6rem;
+  border-left: 3px solid var(--line);
+  color: var(--muted);
+}
+.tool .call { font-family: Consolas, "Cascadia Mono", monospace; color: var(--text); }
+.tool .summary { overflow-wrap: anywhere; }
+.tool.running .icon { animation: spin 1.2s linear infinite; display: inline-block; }
+.tool.pass { border-left-color: var(--pass); }
+.tool.warn { border-left-color: var(--warn); }
+.tool.fail, .tool.error { border-left-color: var(--fail); }
+.tool.skipped { border-left-color: var(--skip); opacity: 0.8; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .tool.running .icon { animation: none; } }
+
+/* การ์ดแผน / รายงาน */
+.card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 0.8rem;
+  padding: 0.8rem 1rem;
+}
+.card h2 { margin: 0 0 0.4rem; font-size: 1.05rem; }
+.card h3 { margin: 0.7rem 0 0.2rem; font-size: 0.95rem; }
+.card ol, .card ul { margin: 0.2rem 0; padding-left: 1.4rem; }
+.plan .understood { margin: 0 0 0.3rem; color: var(--muted); }
+.plan .action {
+  margin-left: 0.5rem;
+  font-family: Consolas, "Cascadia Mono", monospace;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.report { border-left: 4px solid var(--accent); }
+.report .cause { margin: 0.2rem 0; }
+.report .confidence { margin: 0; font-size: 0.85rem; color: var(--muted); }
+.report .confidence.high { color: var(--pass); }
+.report .confidence.low { color: var(--warn); }
+.report .explain { margin: 0.7rem 0 0; padding-top: 0.5rem; border-top: 1px dashed var(--line); }
+
+/* ปุ่มยืนยัน tool ⚠️ */
+.confirm {
+  border: 2px solid var(--warn);
+  border-radius: 0.8rem;
+  padding: 0.8rem 1rem;
+  background: var(--panel);
+}
+.confirm .question { margin: 0 0 0.6rem; white-space: pre-wrap; }
+.confirm .buttons { display: flex; gap: 0.6rem; }
+.confirm .note { margin: 0.5rem 0 0; font-size: 0.85rem; color: var(--muted); }
+.confirm.answered { border-color: var(--line); }
+
+/* กล่องพิมพ์ */
+form {
+  display: flex;
+  gap: 0.6rem;
+  padding: 0.75rem 1.25rem;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+  max-width: 52rem;
+  width: 100%;
+  margin: 0 auto;
+}
+textarea {
+  flex: 1;
+  resize: vertical;
+  font: inherit;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+  background: var(--bg);
+  color: var(--text);
+}
+
+button {
+  font: inherit;
+  padding: 0.45rem 1rem;
+  border-radius: 0.6rem;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
+  cursor: pointer;
+}
+button:disabled { opacity: 0.55; cursor: default; }
+#send, .confirm .yes { background: var(--accent); border-color: var(--accent); color: #fff; }
+button:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

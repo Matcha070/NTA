@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NTA — ผู้ช่วยแก้ปัญหาเน็ต</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <header>
+    <h1>NTA</h1>
+    <p>ผู้ช่วยแก้ปัญหาเน็ต · วัดด้วย tool จริงบนเครื่องนี้ · AI รันบนเครื่อง (Ollama)</p>
+    <button id="new-chat" type="button" title="ล้างประวัติแล้วเริ่มใหม่">แชทใหม่</button>
+  </header>
+
+  <main id="log" aria-live="polite">
+    <div class="hint">
+      ลองพิมพ์อาการ เช่น "เข้าเว็บไม่ได้" · "เล่นเกมแล้วกระตุก" ·
+      "อยากเทียบเน็ตหอกับ hotspot มือถือ"
+    </div>
+  </main>
+
+  <form id="ask">
+    <textarea id="text" rows="2" maxlength="2000" placeholder="พิมพ์ปัญหาเน็ตของคุณ… (Enter = ส่ง, Shift+Enter = ขึ้นบรรทัด)" required></textarea>
+    <button id="send" type="submit">ส่ง</button>
+  </form>
+
+  <template id="confirm-box">
+    <div class="confirm">
+      <p class="question"></p>
+      <div class="buttons">
+        <button type="button" class="yes">รันเลย</button>
+        <button type="button" class="no">ไม่รัน</button>
+      </div>
+      <p class="note">ไม่ตอบภายใน 2 นาที = ไม่รัน</p>
+    </div>
+  </template>
+</body>
+</html>

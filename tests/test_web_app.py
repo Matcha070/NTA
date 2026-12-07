@@ -1,11 +1,14 @@
 """เทส web/app — FastAPI ของเว็บแชท: route, สตรีม SSE ต่อ turn, กัน Host/Origin"""
 
 import json
+import re
 import threading
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
+import nta.web.app
 from nta.web.app import MAX_CHATS, MAX_TEXT, create_app
 
 BASE = "http://127.0.0.1:8765"
@@ -133,6 +136,38 @@ def test_posts_from_other_pages_are_refused(client, origin):
 
 def test_posts_from_our_own_page_work(client):
     assert client.post("/api/chats", headers={"Origin": BASE}).status_code == 200
+
+
+# ---------- หน้าเว็บ ----------
+
+STATIC = Path(nta.web.app.__file__).parent / "static"
+
+
+def test_page_and_its_files_are_served(client):
+    page = client.get("/")
+    assert page.status_code == 200 and page.headers["content-type"].startswith("text/html")
+    assert '<script src="/static/app.js"' in page.text
+    for name in ("app.js", "style.css"):
+        assert client.get(f"/static/{name}").status_code == 200
+
+
+def test_page_forbids_inline_scripts_and_framing(client):
+    """CSP: สคริปต์รันได้เฉพาะไฟล์ของเรา · ห้ามเว็บอื่นใส่หน้าเราใน iframe (clickjacking ปุ่ม ⚠️)"""
+    csp = client.get("/").headers["content-security-policy"]
+    assert "script-src 'self'" in csp and "unsafe-inline" not in csp
+    assert "frame-ancestors 'none'" in csp
+    assert client.get("/static/app.js").headers["content-security-policy"] == csp
+
+
+def test_page_never_renders_text_as_html():
+    """ข้อความจาก AI / tool ต้องเป็นตัวอักษรเสมอ (textContent) — ห้ามช่องที่ตีความเป็น HTML/โค้ด"""
+    for name in ("index.html", "app.js"):
+        code = (STATIC / name).read_text(encoding="utf-8")
+        for bad in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval("):
+            assert bad not in code, f"{name}: {bad}"
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    assert not re.search(r"<script(?![^>]*\bsrc=)[^>]*>", html)  # ไม่มี <script> แบบเขียนโค้ดในหน้า
+    assert not re.search(r"\son[a-z]+=", html)  # ไม่มี onclick= ฯลฯ (CSP บล็อกอยู่แล้ว)
 
 
 def test_no_api_docs_page(client):

@@ -22,6 +22,7 @@ from typing import Annotated
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.sse import EventSourceResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -33,6 +34,17 @@ MAX_CHATS = 20  # เปิดแท็บใหม่/รีเฟรช = ห�
 POLL_S = 0.05
 STATIC = Path(__file__).parent / "static"
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+# CSP = บอกเบราว์เซอร์ว่าหน้านี้โหลด/รันอะไรได้บ้าง: เฉพาะไฟล์ของเราเอง ไม่มีสคริปต์ในหน้า
+# frame-ancestors 'none' = เว็บอื่นเอาหน้าเราไปซ่อนใน iframe แล้วหลอกให้กดปุ่ม ⚠️ ไม่ได้ (clickjacking)
+SECURITY_HEADERS = {
+    "Content-Security-Policy": (
+        "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; "
+        "connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; "
+        "frame-ancestors 'none'"
+    ),
+    "X-Content-Type-Options": "nosniff",  # ไม่ให้เบราว์เซอร์เดาชนิดไฟล์เอง
+    "Referrer-Policy": "no-referrer",
+}
 
 
 class Message(BaseModel):
@@ -57,8 +69,15 @@ def create_app(make_session: Callable[[], object]) -> FastAPI:
             return JSONResponse({"detail": "cross-origin request refused"}, status_code=403)
         return await call_next(request)
 
+    @app.middleware("http")
+    async def security_headers(request: Request, call_next):
+        response = await call_next(request)
+        response.headers.update(SECURITY_HEADERS)
+        return response
+
     # เพิ่มทีหลัง = ทำงานก่อน: เช็ค Host ก่อน Origin
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=LOCAL_HOSTS)
+    app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
     def find(chat_id: str) -> WebChat:
         if (chat := chats.get(chat_id)) is None:
