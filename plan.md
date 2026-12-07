@@ -590,9 +590,9 @@ Rules:
 **เสร็จเมื่อ:** demo บทสนทนา "หอ vs hotspot" ผ่านเบราว์เซอร์ได้ครบ
 
 ### Phase 8 — Polish สำหรับ Portfolio (1 วัน)
-- [ ] README: GIF demo บทสนทนา, architecture diagram, ตารางผล eval, ส่วน "Security design" และ "Why local LLM"
-- [ ] GitHub Actions: ruff + pytest
-- [ ] เขียน resume bullets (Section 12)
+- [x] README: บทสนทนา demo (ข้อความจากรันจริงใน lab), architecture diagram, ตารางผล eval, ส่วน "Security design" และ "Why local LLM" — GIF ให้ Matcha อัดหน้าจอเอง
+- [x] GitHub Actions: ruff + pytest
+- [x] เขียน resume bullets (Section 12)
 
 **Stretch goals:** Wi-Fi channel scan (ดูว่าช่องไหนแออัด), เช็ค MTU, SSH เข้า router แบบ read-only (Netmiko), แจ้งเตือนเมื่อเน็ตหลุดเป็นช่วงๆ, รองรับภาษาอังกฤษ
 
@@ -661,10 +661,10 @@ Claude ที่รับงานนี้ต้องทำตามนี้�
 
 ---
 
-## 12. Resume Bullets (ร่าง — ปรับตามผลจริง)
-- Built a fully local, offline-capable conversational AI agent for network troubleshooting (Python, Ollama + Qwen3, function calling) that answers questions, asks clarifying questions, plans investigations and runs 20+ read-only diagnostic tools across Wi-Fi, ISP, DNS, TCP/UDP/NAT and HTTP/TLS on Linux, macOS and Windows.
-- Added measurement memory (SQLite snapshots and scheduled monitoring) so the agent can compare networks — e.g. dorm Wi-Fi vs. mobile hotspot — and identify peak-hour congestion with real data.
-- Made small 4–8B local models reliable with lazy tool loading, loop detection, schema-validated retries, context compaction and a BM25 knowledge base; numbers in reports are grounded in tool output.
-- Designed a security-first tool layer: strict input validation, no shell execution, user confirmation for heavy or data-sharing tests, and an offline rule-based fallback.
-- Built a Docker fault-injection lab (13 scenarios incl. DNS failure, UDP blocking, jitter, bufferbloat via `tc netem`) and benchmarked local models against a rule-based baseline — agent achieved X/12 correct root causes.
-- Shipped a FastAPI web chat UI that streams the agent's plans and tool calls in real time.
+## 12. Resume Bullets (อัปเดตด้วยผลจริง — Phase 8, 2026-12-07)
+- Built a fully local, offline-capable conversational AI agent for network troubleshooting (Python, Ollama + Qwen3 8B, OpenAI-compatible function calling) that asks clarifying questions, plans investigations and runs 25 read-only diagnostic tools — Wi-Fi, gateway, DNS, TCP/UDP/NAT, HTTP/TLS, per-segment latency and bufferbloat — with output parsers for Windows, macOS and Linux.
+- Added measurement memory (SQLite snapshots and scheduled monitoring) so the agent compares networks — e.g. dorm Wi-Fi vs. mobile hotspot — and finds the worst hour of the night from real data.
+- Raised the root-cause accuracy of a local 8B model from 7/12 to 10/12 in a fault-injection lab by letting a deterministic rule engine (12/12) diagnose and the LLM explain, combined with lazy tool groups, loop and call limits, context compaction and a fact-checker that flags numbers not found in tool output.
+- Designed a security-first tool layer: argument-list subprocesses (no shell), strict target validation, hard limits, user confirmation for data-heavy or data-sharing tests, and safety rules enforced in code because a full context window silently drops the system prompt.
+- Built a Docker fault-injection lab (12 scenarios plus a two-network comparison — DNS failure, wrong DNS answers, blocked ports and UDP, HTTP 500, LAN jitter, slow ISP, bufferbloat, low bandwidth — using tc netem and iptables) with a scripted-user evaluation driver.
+- Shipped a 127.0.0.1-only FastAPI web chat that streams plans and tool calls over SSE, hardened against DNS rebinding, CSRF, clickjacking and XSS, with an SVG monitoring graph; 1,149 pytest tests run in GitHub Actions CI on Linux and Windows.

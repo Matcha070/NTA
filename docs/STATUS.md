@@ -1,6 +1,6 @@
 # สถานะโปรเจค NTA — ทำถึงไหนแล้ว
 
-> **อัปเดตล่าสุด:** 2026-12-07 · จบ Phase 7 (demo หอ vs hotspot ในเบราว์เซอร์ผ่าน lab) · เทส 1149 ผ่าน · ruff ผ่าน
+> **อัปเดตล่าสุด:** 2026-12-07 · จบ Phase 8 (CI + README อังกฤษ + resume bullets) · เทส 1149 ผ่าน · ruff ผ่าน
 > ไฟล์นี้ = ภาพรวมสั้นๆ ไว้กลับมาทำต่อ · แผนเต็มอยู่ที่ [plan.md](../plan.md) · ที่เรียนไปอยู่ที่ [learning-log.md](learning-log.md)
 > ควรอัปเดตไฟล์นี้ทุกครั้งที่จบ Phase หรือหยุดพักนานๆ
 
@@ -20,7 +20,7 @@
 | 5 | Knowledge base 28 หน้า + `--explain` + `--debug` | ✅ ปิดแล้ว | Matcha ตรวจหน้า kb บางหน้า |
 | 6 | Network Lab + Eval | ✅ ปิดแล้ว (2026-12-07) | AI ถูก 7 → 9 → 8 → **10**/12 (เป้า ≥ 10) + compare_two ✅ |
 | 7 | Web Chat UI (`nta web`) | ✅ ปิดแล้ว (2026-12-07) | ลองบนเน็ตจริงสลับ Wi-Fi เอง (Matcha) |
-| 8 | Polish (README, CI, resume) | ⬜ ยังไม่เริ่ม | — |
+| 8 | Polish (README, CI, resume) | ✅ ปิดแล้ว (2026-12-07) | CI ยังไม่เคยรันบน GitHub (ยังไม่ push) · GIF demo (Matcha อัด) |
 
 ## Phase 6 — ทำไปแล้ว
 - **Lab ปิดตาย** (`lab/docker-compose.yml`): ไม่ออกเน็ตจริงเพราะ route ที่จัดเอง (router ไม่มี default route)
@@ -78,7 +78,13 @@
 - **Demo หอ vs hotspot ใน lab ผ่าน:** list_snapshots → ถามว่าต่อเน็ตไหน → วัด `dorm` → โค้ดกันไม่ให้วัด hotspot ก่อนผู้ใช้สลับ (⏭️) → สลับ (`scenarios.py switch hotspot`) → "พร้อม" → วัด hotspot → compare_snapshots → สรุปว่าหอดีกว่า (A 0.06 vs 36.5 ms · B 0.09 vs 67.2 ms — lab ตั้งให้ hotspot แย่) · `/history` เห็น snapshot ทั้งสอง
 - ตำหนิใน demo: โมเดลเรียก compare_snapshots ไม่ใส่ argument → 💥 `TypeError` ดิบโผล่ในแชท (แล้วแก้เองได้) — **แก้แล้ว:** เช็คช่อง `required` ของเมนูก่อนเรียก tool ขาด = บอกโมเดลว่าขาดอะไร + แชทโชว์ "โมเดลส่งค่าไม่ครบ: ขาด …" · บอกว่า DNS ของ hotspot "เร็วสุด 0 ms" (ใน lab DNS อยู่ใน LAN ไม่ผ่าน hotspot) · แนะนำเปลี่ยน channel Wi-Fi ให้ hotspot และพูดถึง tcpdump (ไม่ใช่ tool ของ NTA) · ไม่ทำการ์ดรายงาน
 
+## Phase 8 — ทำไปแล้ว
+- `.github/workflows/ci.yml`: ruff + pytest บน Ubuntu (Python 3.11, 3.12) + Windows (3.12) · token อ่านอย่างเดียว · ลองก่อนแล้วบน container `python:3.11-slim` เปล่าๆ: ผ่าน 1149
+- README.md เป็นภาษาอังกฤษ (หน้าร้านของ portfolio) · ฉบับไทยย้ายไป README.th.md (ตารางผล eval ละเอียดอยู่ที่นั่น)
+- resume bullets ใน plan.md Section 12 ใช้ตัวเลขจริง (25 tools, 7→10/12, rule engine 12/12, 1,149 เทส) และแก้ที่ร่างเดิมเขียนเกินจริง (BM25 → keyword search, 13 → 12 scenario)
+
 ## งานที่ Matcha ต้องทำเอง (ตั้งค่าเครื่อง / ลองบนเน็ตจริง)
+- push ขึ้น GitHub แล้วดูว่า CI เขียวจริง (badge ใน README) · อัด GIF demo ของ `nta web` (เช่น ScreenToGif) แล้วใส่ใน README
 - ตั้ง `OLLAMA_CONTEXT_LENGTH=8192` แล้วเปิด Ollama ใหม่ — ตอนลองใน lab NTA เตือนว่า Ollama ให้ context จริงแค่ 4096 (หรือตั้ง `NTA_CONTEXT_LENGTH=4096` ให้ตรง)
 - ปิดเงื่อนไข Phase 4: เทียบหอ vs hotspot จริง + monitor ข้ามคืน
 - การทดลอง Phase 1B และคุยตอนถอดสาย (Phase 3)
