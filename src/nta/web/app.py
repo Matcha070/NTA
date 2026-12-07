@@ -1,0 +1,106 @@
+"""app — FastAPI ของเว็บแชท (Phase 7)
+
+route (1 แท็บ = 1 ห้องแชท = 1 ChatSession):
+- POST /api/chats                  → เปิดห้องใหม่ {"id": ...}
+- POST /api/chats/{id}/messages    → ส่งข้อความ แล้วตอบเป็นสตรีม SSE ของ turn นั้น (จบเองที่ "idle")
+- POST /api/chats/{id}/confirm     → ปุ่มยืนยัน tool ⚠️ {"yes": true/false}
+
+ประตูหน้าบ้าน 3 ชั้น (เครื่องอื่นหรือเว็บอื่นต้องสั่งเครื่องเรา ping/traceroute ไม่ได้):
+1. ผูก 127.0.0.1 (ทำตอนเปิด server ใน cli) — เครื่องอื่นในหอต่อเข้ามาไม่ได้เลย
+2. Host ต้องเป็น 127.0.0.1 / localhost — กัน DNS rebinding: เว็บร้ายหลอกให้ชื่อของมันชี้มาที่ 127.0.0.1
+   แต่เบราว์เซอร์ยังส่ง Host เป็นชื่อเว็บร้าย
+3. POST ที่มี Origin ต้องมาจากหน้าเว็บของเราเอง (http://<Host เดียวกัน>) — กัน CSRF: หน้าเว็บอื่น
+   ที่เปิดอยู่ในเบราว์เซอร์เดียวกันแอบยิง POST มา (เบราว์เซอร์แนบ Origin ให้เสมอ แก้ไม่ได้)
+"""
+
+import asyncio
+import secrets
+from collections.abc import AsyncIterable, Callable
+from pathlib import Path
+from typing import Annotated
+
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.sse import EventSourceResponse
+from pydantic import BaseModel, Field
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from nta.web.bridge import WebChat
+
+LOCAL_HOSTS = ["127.0.0.1", "localhost"]
+MAX_TEXT = 2000  # ข้อความเดียวยาวกว่านี้ = ไม่ใช่คำถามเรื่องเน็ต (และกิน context)
+MAX_CHATS = 20  # เปิดแท็บใหม่/รีเฟรช = ห้องใหม่ · เก่าสุดที่ว่างอยู่ถูกทิ้ง กันหน่วยความจำโต
+POLL_S = 0.05
+STATIC = Path(__file__).parent / "static"
+SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+
+
+class Message(BaseModel):
+    text: str = Field(min_length=1, max_length=MAX_TEXT)
+
+
+class Answer(BaseModel):
+    yes: bool
+
+
+def create_app(make_session: Callable[[], object]) -> FastAPI:
+    """make_session = สร้าง ChatSession ใหม่ 1 ห้อง (เทสส่งตัวปลอมเข้ามา)"""
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.chats = {}  # id → WebChat (dict เรียงตามเวลาที่เปิด)
+    chats: dict[str, WebChat] = app.state.chats
+
+    @app.middleware("http")
+    async def same_origin_only(request: Request, call_next):
+        origin = request.headers.get("origin")
+        if (request.method not in SAFE_METHODS and origin is not None
+                and origin != f"http://{request.headers.get('host')}"):
+            return JSONResponse({"detail": "cross-origin request refused"}, status_code=403)
+        return await call_next(request)
+
+    # เพิ่มทีหลัง = ทำงานก่อน: เช็ค Host ก่อน Origin
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=LOCAL_HOSTS)
+
+    def find(chat_id: str) -> WebChat:
+        if (chat := chats.get(chat_id)) is None:
+            raise HTTPException(404, "ไม่พบห้องแชทนี้ (รีเฟรชหน้าเว็บเพื่อเปิดใหม่)")
+        return chat
+
+    def started(chat_id: str, message: Message) -> WebChat:
+        """เริ่ม turn ก่อนเปิดสตรีม → ตอบ 404/409 เป็น error ปกติได้"""
+        chat = find(chat_id)
+        if not chat.send(message.text):
+            raise HTTPException(409, "กำลังตอบข้อความก่อนหน้าอยู่")
+        return chat
+
+    @app.get("/")
+    def index():
+        return FileResponse(STATIC / "index.html")
+
+    @app.post("/api/chats")
+    def open_chat() -> dict:
+        idle = [cid for cid, c in chats.items() if not c.busy]
+        while len(chats) >= MAX_CHATS and idle:
+            del chats[idle.pop(0)]
+        chat_id = secrets.token_urlsafe(16)  # เดายาก: ห้องของแท็บอื่นสั่งงานแทนกันไม่ได้
+        chats[chat_id] = WebChat(make_session())
+        return {"id": chat_id}
+
+    @app.post("/api/chats/{chat_id}/messages", response_class=EventSourceResponse)
+    async def send_message(chat: Annotated[WebChat, Depends(started)]) -> AsyncIterable[dict]:
+        events = chat.events  # คิวของ turn นี้
+        while True:
+            if events.empty():
+                await asyncio.sleep(POLL_S)
+                continue
+            event = events.get_nowait()
+            yield event
+            if event["kind"] == "idle":
+                return
+
+    @app.post("/api/chats/{chat_id}/confirm")
+    def confirm(answer: Answer, chat: Annotated[WebChat, Depends(find)]) -> dict:
+        if not chat.answer_confirm(answer.yes):
+            raise HTTPException(409, "ไม่มีคำถามที่รอคำตอบอยู่")
+        return {"ok": True}
+
+    return app

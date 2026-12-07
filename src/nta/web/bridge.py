@@ -52,7 +52,10 @@ class WebChat:
         """เริ่ม 1 turn ใน thread แยก · กำลังทำ turn อื่นอยู่ = False"""
         if not self._turn.acquire(blocking=False):
             return False
-        threading.Thread(target=self._run, args=(text,), daemon=True).start()
+        # คิวใหม่ทุก turn: event ที่ไม่มีใครอ่าน (ปิดแท็บกลางทาง) ไม่ปนมา และ idle ของ turn ก่อน
+        # (ส่งหลังปล่อย lock) ลงคิวเก่าของมันเอง ไม่หลุดเข้าคิวนี้
+        self.events = queue.Queue()
+        threading.Thread(target=self._run, args=(text, self.events), daemon=True).start()
         return True
 
     def answer_confirm(self, yes: bool) -> bool:
@@ -66,7 +69,7 @@ class WebChat:
     def _emit(self, kind: str, **fields) -> None:
         self.events.put(_jsonable({"kind": kind, **fields}))
 
-    def _run(self, text: str) -> None:
+    def _run(self, text: str, events: queue.Queue) -> None:
         try:
             self._emit("user", text=text)
             self._emit("answer", text=self.session.ask(text))
@@ -74,7 +77,7 @@ class WebChat:
             self._emit("error", text=f"{type(e).__name__}: {e}")
         finally:
             self._turn.release()  # ปล่อยก่อนส่ง idle → หน้าเว็บเห็น idle แล้วส่งต่อได้ทันที
-            self._emit("idle")
+            events.put({"kind": "idle"})  # คิวของ turn นี้ (self.events อาจเป็นของ turn ใหม่แล้ว)
 
     def _ask_confirm(self, prompt: str) -> str:
         """แทน input(): ส่งคำถามไปหน้าเว็บแล้วรอปุ่ม · หมดเวลา = "n" """

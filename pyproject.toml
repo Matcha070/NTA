@@ -14,6 +14,8 @@ dependencies = [
     "pydantic>=2.7",        # data models
     "openai>=1.40",         # client แบบ OpenAI-compatible → ชี้ไป Ollama
     "python-dotenv>=1.0",   # อ่านไฟล์ .env
+    "fastapi>=0.135",       # เว็บแชท (Phase 7) — 0.135 ขึ้นไปมี SSE ในตัว (fastapi.sse)
+    "uvicorn>=0.30",        # web server ที่รัน FastAPI (ผูก 127.0.0.1 เท่านั้น)
 ]
 
 [project.optional-dependencies]

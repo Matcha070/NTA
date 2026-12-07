@@ -130,6 +130,17 @@ def test_nobody_answers_means_no():
     assert not chat.answer_confirm(True)  # หมดเวลาแล้ว กดทีหลังไม่มีผล
 
 
+def test_a_new_turn_drops_events_nobody_read():
+    """ปิดแท็บกลาง turn → event ที่เหลือค้างคิว · turn ใหม่ต้องไม่ได้ของเก่าปนมา"""
+    chat = WebChat(FakeSession())
+    chat.send("ข้อความแรก")
+    while chat.busy:  # รอจบ turn แต่ไม่อ่านคิว (เหมือนไม่มีใครฟังแล้ว)
+        threading.Event().wait(0.01)
+    chat.send("ข้อความที่สอง")
+    events = drain(chat)
+    assert events[0] == {"kind": "user", "text": "ข้อความที่สอง"}
+
+
 def test_a_crash_ends_the_turn_with_an_error_event():
     def boom(s, text):
         raise RuntimeError("Ollama ไม่ตอบ")
