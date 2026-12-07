@@ -158,3 +158,16 @@ def test_samples_filter_by_label_and_time(store):
 def test_sample_with_naive_time_is_refused(store):
     with pytest.raises(ValueError, match="timezone"):
         store.add_sample(sample().model_copy(update={"taken_at": datetime(2026, 12, 5, 20, 0)}))
+
+
+def test_monitor_labels_list_what_was_monitored(store):
+    """หน้าเว็บใช้ทำเมนูเลือก: label ไหนมีกี่รอบ ล่าสุดเมื่อไหร่ (ใหม่สุดก่อน)"""
+    for m in (0, 10):
+        store.add_sample(sample("หอ", minutes=m))
+    store.add_sample(sample("hotspot", minutes=30))
+    assert store.monitor_labels() == [
+        {"label": "hotspot", "rounds": 1, "last": T0 + timedelta(minutes=30)},
+        {"label": "หอ", "rounds": 2, "last": T0 + timedelta(minutes=10)},
+    ]
+    with Store(":memory:") as empty:
+        assert empty.monitor_labels() == []

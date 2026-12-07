@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NTA — ผลวัดย้อนหลัง</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/history.js" defer></script>
+</head>
+<body>
+  <header>
+    <h1>NTA</h1>
+    <p>ผลวัดย้อนหลัง · อ่านจากที่บันทึกไว้บนเครื่องนี้ (ไม่วัดใหม่)</p>
+    <a href="/">← กลับไปแชท</a>
+  </header>
+
+  <main class="history">
+    <section class="card" aria-labelledby="monitor-title">
+      <h2 id="monitor-title">📈 กราฟ monitor</h2>
+      <div class="controls">
+        <label>เครือข่าย <select id="label"></select></label>
+        <label>ย้อนหลัง
+          <select id="hours">
+            <option value="6">6 ชม.</option>
+            <option value="24" selected>24 ชม.</option>
+            <option value="72">3 วัน</option>
+            <option value="168">7 วัน</option>
+          </select>
+        </label>
+      </div>
+      <p id="monitor-empty" class="muted" hidden>
+        ยังไม่มีผล monitor — ลองพิมพ์ในแชทว่า "ช่วย monitor เน็ตหอทั้งคืน" หรือสั่ง <code>nta monitor</code>
+      </p>
+      <div id="chart" class="chart"></div>
+      <p class="legend muted">
+        <span class="key median"></span> median (ค่ากลาง) ·
+        <span class="key p95"></span> p95 (ช่วงแย่ๆ) ·
+        <span class="key slow"></span> เกณฑ์ "ช้า" ·
+        <span class="key down"></span> รอบที่ไม่ได้คำตอบ
+      </p>
+      <table id="hourly">
+        <thead>
+          <tr><th>ชั่วโมง</th><th>รอบ</th><th>median</th><th>p95</th><th>jitter</th><th>loss</th></tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </section>
+
+    <section class="card" aria-labelledby="snap-title">
+      <h2 id="snap-title">📁 ผลวัดที่บันทึก (snapshot)</h2>
+      <p class="muted">กดที่รายการเพื่อดูผลแต่ละ tool</p>
+      <p id="snap-empty" class="muted" hidden>
+        ยังไม่มี snapshot — ลองพิมพ์ในแชทว่า "วัดเน็ตหอเก็บไว้" หรือสั่ง <code>nta suite --label หอ</code>
+      </p>
+      <ul id="snapshots" class="snapshots"></ul>
+    </section>
+  </main>
+</body>
+</html>

@@ -4,6 +4,7 @@ route (1 แท็บ = 1 ห้องแชท = 1 ChatSession):
 - POST /api/chats                  → เปิดห้องใหม่ {"id": ...}
 - POST /api/chats/{id}/messages    → ส่งข้อความ แล้วตอบเป็นสตรีม SSE ของ turn นั้น (จบเองที่ "idle")
 - POST /api/chats/{id}/confirm     → ปุ่มยืนยัน tool ⚠️ {"yes": true/false}
+- GET  /history + /api/snapshots, /api/monitor… → ผลวัดย้อนหลัง (อ่าน store อย่างเดียว ไม่สั่งวัด/ไม่ลบ)
 
 ประตูหน้าบ้าน 3 ชั้น (เครื่องอื่นหรือเว็บอื่นต้องสั่งเครื่องเรา ping/traceroute ไม่ได้):
 1. ผูก 127.0.0.1 (ทำตอนเปิด server ใน cli) — เครื่องอื่นในหอต่อเข้ามาไม่ได้เลย
@@ -19,13 +20,17 @@ from collections.abc import AsyncIterable, Callable
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.sse import EventSourceResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from nta.config import THRESHOLDS
+from nta.store import Store
+from nta.tools.history.monitor_results import HOURS_MAX, hourly, recent_samples
+from nta.validation import LABEL_MAX, InvalidInput, validate_label
 from nta.web.bridge import WebChat
 
 LOCAL_HOSTS = ["127.0.0.1", "localhost"]
@@ -55,8 +60,9 @@ class Answer(BaseModel):
     yes: bool
 
 
-def create_app(make_session: Callable[[], object]) -> FastAPI:
-    """make_session = สร้าง ChatSession ใหม่ 1 ห้อง (เทสส่งตัวปลอมเข้ามา)"""
+def create_app(make_session: Callable[[], object],
+               open_store: Callable[[], Store] = Store) -> FastAPI:
+    """make_session = สร้าง ChatSession ใหม่ 1 ห้อง · open_store = เปิด store (เทสส่งไฟล์ชั่วคราว)"""
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.state.chats = {}  # id → WebChat (dict เรียงตามเวลาที่เปิด)
     chats: dict[str, WebChat] = app.state.chats
@@ -124,5 +130,44 @@ def create_app(make_session: Callable[[], object]) -> FastAPI:
         if not chat.answer_confirm(answer.yes):
             raise HTTPException(409, "ไม่มีคำถามที่รอคำตอบอยู่")
         return {"ok": True}
+
+    # ---------- ผลวัดย้อนหลัง (GET อย่างเดียว) ----------
+    # เปิด store ใหม่ทุก request: sqlite3 ห้ามใช้ connection เดียวข้าม thread
+    # และ FastAPI รัน route แบบ def คนละ thread กัน
+
+    @app.get("/history")
+    def history_page():
+        return FileResponse(STATIC / "history.html")
+
+    @app.get("/api/snapshots")
+    def snapshots() -> dict:
+        with open_store() as store:
+            return {"snapshots": [s.model_dump() for s in store.list_snapshots(limit=50)]}
+
+    @app.get("/api/snapshots/{snapshot_id}")
+    def snapshot(snapshot_id: int) -> dict:
+        with open_store() as store:
+            snap = store.get_snapshot(snapshot_id)
+        if snap is None:
+            raise HTTPException(404, "ไม่พบผลวัดนี้")
+        # ไม่ส่ง raw (output ดิบยาวๆ) และ data — หน้าเว็บโชว์แค่สรุป
+        return snap.model_dump(exclude={"results": {"__all__": {"raw", "data"}}})
+
+    @app.get("/api/monitor")
+    def monitor_labels() -> dict:
+        with open_store() as store:
+            return {"labels": store.monitor_labels()}
+
+    @app.get("/api/monitor/samples")
+    def monitor_samples(label: Annotated[str, Query(max_length=LABEL_MAX)],
+                        hours: Annotated[float, Query(gt=0, le=HOURS_MAX)] = 24) -> dict:
+        try:
+            label = validate_label(label)
+        except InvalidInput as e:
+            raise HTTPException(422, str(e)) from None
+        with open_store() as store:
+            samples = recent_samples(store, label, hours)
+        return {"label": label, "slow_ms": THRESHOLDS.slow_ms, "hours": hourly(samples),
+                "samples": [s.model_dump(exclude={"id", "label"}) for s in samples]}
 
     return app

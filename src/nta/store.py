@@ -209,6 +209,15 @@ class Store:
             for r in rows
         ]
 
+    def monitor_labels(self) -> list[dict]:
+        """label ที่เคย monitor: กี่รอบ ล่าสุดเมื่อไหร่ — ใหม่สุดก่อน"""
+        rows = self.db.execute(
+            "SELECT label, COUNT(*) AS rounds, MAX(taken_at) AS last FROM monitor_samples "
+            "GROUP BY label ORDER BY last DESC"
+        ).fetchall()
+        return [{"label": r["label"], "rounds": r["rounds"],
+                 "last": datetime.fromisoformat(r["last"])} for r in rows]
+
 
 def _iso(t: datetime) -> str:
     return t.astimezone(UTC).isoformat()
